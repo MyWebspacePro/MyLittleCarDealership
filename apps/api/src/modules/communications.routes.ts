@@ -91,6 +91,40 @@ export async function communicationRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(201).send(serialize(entry));
   });
 
+  app.put("/communications/:id", { preHandler: authGuard }, async (req, reply) => {
+    const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
+    const existing = await prisma.communicationLog.findUnique({ where: { id } });
+    if (!existing) return reply.code(404).send({ error: "Eintrag nicht gefunden" });
+    const body = z
+      .object({
+        channel: z.enum(["TELEFON", "WHATSAPP", "EMAIL", "AUTOSCOUT24", "WEBFORM", "PERSOENLICH", "SONSTIGE"]),
+        direction: z.enum(["EINGANG", "AUSGANG", "NOTIZ"]),
+        subject: z.string().trim().max(200).nullish(),
+        body: z.string().trim().max(8000).nullish(),
+        vehicleId: z.string().min(1).nullish(),
+        occurredAt: z.string().nullish(),
+      })
+      .parse(req.body ?? {});
+    if (body.vehicleId) {
+      const vehicle = await prisma.vehicle.findUnique({ where: { id: body.vehicleId }, select: { id: true } });
+      if (!vehicle) return reply.code(400).send({ error: "Fahrzeug nicht gefunden" });
+    }
+    const entry = await prisma.communicationLog.update({
+      where: { id },
+      data: {
+        channel: body.channel,
+        direction: body.direction,
+        subject: body.subject ?? null,
+        body: body.body ?? null,
+        vehicleId: body.vehicleId ?? null,
+        occurredAt: body.occurredAt ? new Date(body.occurredAt) : existing.occurredAt,
+      },
+      include: { ...contactInclude, vehicle: { select: { make: true, model: true, variant: true } } },
+    });
+    await audit(req.user!.id, "COMMUNICATION_UPDATE", "CommunicationLog", id, { contactId: entry.contactId });
+    return serialize(entry);
+  });
+
   app.delete("/communications/:id", { preHandler: authGuard }, async (req, reply) => {
     const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
     await prisma.communicationLog.delete({ where: { id } });

@@ -46,6 +46,7 @@ export default function Kundendetail() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [entryModalOpen, setEntryModalOpen] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<CommunicationEntry | null>(null);
   const [entryForm, setEntryForm] = useState<EntryForm>(emptyEntry);
   const [pageError, setPageError] = useState<string | null>(null);
 
@@ -73,21 +74,23 @@ export default function Kundendetail() {
     void queryClient.invalidateQueries({ queryKey: ["invoices"] });
   }
 
-  const addEntryMutation = useMutation({
-    mutationFn: () =>
-      api(`/contacts/${id}/communications`, {
-        method: "POST",
-        body: JSON.stringify({
-          channel: entryForm.channel,
-          direction: entryForm.direction,
-          subject: entryForm.subject || null,
-          body: entryForm.body || null,
-          vehicleId: entryForm.vehicleId || null,
-          occurredAt: entryForm.occurredAt || null,
-        }),
-      }),
+  const saveEntryMutation = useMutation({
+    mutationFn: () => {
+      const payload = JSON.stringify({
+        channel: entryForm.channel,
+        direction: entryForm.direction,
+        subject: entryForm.subject || null,
+        body: entryForm.body || null,
+        vehicleId: entryForm.vehicleId || null,
+        occurredAt: entryForm.occurredAt || null,
+      });
+      return editingEntry
+        ? api(`/communications/${editingEntry.id}`, { method: "PUT", body: payload })
+        : api(`/contacts/${id}/communications`, { method: "POST", body: payload });
+    },
     onSuccess: () => {
       setEntryModalOpen(false);
+      setEditingEntry(null);
       setEntryForm(emptyEntry);
       invalidate();
     },
@@ -100,10 +103,31 @@ export default function Kundendetail() {
     onError: (err: Error) => setPageError(err.message),
   });
 
+  function openCreateEntry() {
+    setPageError(null);
+    setEditingEntry(null);
+    setEntryForm(emptyEntry);
+    setEntryModalOpen(true);
+  }
+
+  function openEditEntry(entry: CommunicationEntry) {
+    setPageError(null);
+    setEditingEntry(entry);
+    setEntryForm({
+      channel: entry.channel,
+      direction: entry.direction,
+      subject: entry.subject ?? "",
+      body: entry.body ?? "",
+      vehicleId: entry.vehicleId ?? "",
+      occurredAt: entry.occurredAt.slice(0, 10),
+    });
+    setEntryModalOpen(true);
+  }
+
   function submitEntry(event: FormEvent) {
     event.preventDefault();
     setPageError(null);
-    addEntryMutation.mutate();
+    saveEntryMutation.mutate();
   }
 
   function invoiceOpen(invoice: CustomerInvoiceInfo): number | null {
@@ -137,7 +161,7 @@ export default function Kundendetail() {
             {CONTACT_TYPE_LABELS[contact.type]} · Kunde seit {formatDate(contact.createdAt)}
           </p>
         </div>
-        <Button onClick={() => { setPageError(null); setEntryModalOpen(true); }}>
+        <Button onClick={openCreateEntry}>
           <Plus size={16} /> Kommunikation erfassen
         </Button>
       </div>
@@ -272,7 +296,7 @@ export default function Kundendetail() {
             title="Noch keine Kommunikation"
             description="Manuelle Einträge, eingehende E-Mails und Anfragen landen automatisch in dieser Timeline."
             action={
-              <Button size="sm" onClick={() => setEntryModalOpen(true)}>
+              <Button size="sm" onClick={openCreateEntry}>
                 <Plus size={14} /> Ersten Eintrag erfassen
               </Button>
             }
@@ -305,6 +329,14 @@ export default function Kundendetail() {
                     <span className="ml-auto text-[11px] text-slate-400">{formatDateTime(entry.occurredAt)}</span>
                     <button
                       type="button"
+                      onClick={() => openEditEntry(entry)}
+                      title="Eintrag bearbeiten"
+                      className="text-slate-300 hover:text-slate-700"
+                    >
+                      <Pencil size={13} />
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => deleteEntryMutation.mutate(entry.id)}
                       title="Eintrag löschen"
                       className="text-slate-300 hover:text-rose-600"
@@ -324,7 +356,7 @@ export default function Kundendetail() {
       {/* Kommunikation erfassen */}
       <Modal
         open={entryModalOpen}
-        title="Kommunikation erfassen"
+        title={editingEntry ? "Kommunikation bearbeiten" : "Kommunikation erfassen"}
         description="Anruf, WhatsApp, Gesprächsnotiz — was mit dem Kunden besprochen wurde."
         onClose={() => setEntryModalOpen(false)}
       >
@@ -372,8 +404,8 @@ export default function Kundendetail() {
             <Button type="button" variant="secondary" onClick={() => setEntryModalOpen(false)}>
               Abbrechen
             </Button>
-            <Button type="submit" disabled={addEntryMutation.isPending}>
-              <Pencil size={14} /> {addEntryMutation.isPending ? "Speichern …" : "Speichern"}
+            <Button type="submit" disabled={saveEntryMutation.isPending}>
+              <Pencil size={14} /> {saveEntryMutation.isPending ? "Speichern …" : "Speichern"}
             </Button>
           </div>
         </form>
