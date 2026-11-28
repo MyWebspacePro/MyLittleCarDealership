@@ -191,18 +191,16 @@ export const SALE_PAYMENT_LABELS: Record<SalePaymentMethod, string> = {
   FINANZIERUNG: "Finanzierung",
 };
 
-export type SaleStatus = "INTERESSENT" | "VERKAUFT" | "ABGESCHLOSSEN";
+export type SaleStatus = "VERKAUFT" | "ABGESCHLOSSEN";
 
-export const SALE_STATUSES = ["INTERESSENT", "VERKAUFT", "ABGESCHLOSSEN"] as SaleStatus[];
+export const SALE_STATUSES = ["VERKAUFT", "ABGESCHLOSSEN"] as SaleStatus[];
 
 export const SALE_STATUS_LABELS: Record<SaleStatus, string> = {
-  INTERESSENT: "Interessent",
   VERKAUFT: "Verkauft",
   ABGESCHLOSSEN: "Abgeschlossen",
 };
 
 export const SALE_STATUS_STYLES: Record<SaleStatus, string> = {
-  INTERESSENT: "bg-slate-100 text-slate-600",
   VERKAUFT: "bg-emerald-100 text-emerald-700",
   ABGESCHLOSSEN: "bg-indigo-100 text-indigo-700",
 };

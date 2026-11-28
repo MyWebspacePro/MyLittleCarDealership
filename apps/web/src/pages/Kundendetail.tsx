@@ -19,7 +19,6 @@ import {
   PURCHASE_CHANNEL_LABELS,
   REMINDER_LEVEL_LABELS,
   SALUTATION_LABELS,
-  SALE_STATUS_LABELS,
   type CommunicationDirection,
   type CommunicationEntry,
   type ContactDetail,
@@ -264,23 +263,23 @@ export default function Kundendetail() {
           <div className="mt-2 space-y-1.5 px-5 pb-5 text-sm">
             {contact.purchasesAsSeller.map((purchase) => (
               <Link key={purchase.id} to={`/fahrzeuge/${purchase.vehicle?.id ?? ""}`} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-50">
-                <span className="flex flex-wrap items-center gap-2 text-slate-700">
-                  <Badge className="bg-amber-50 text-amber-700 ring-amber-200">Ankauf</Badge>
+                <span className="flex items-center gap-2 text-slate-700">
+                  <Badge className="w-28 shrink-0 justify-center bg-amber-50 text-amber-700 ring-amber-200">Ankauf</Badge>
                   <span>{purchase.vehicle ? `${purchase.vehicle.make} ${purchase.vehicle.model}` : "—"}</span>
                 </span>
-                <span className="text-slate-500">{chf(purchase.purchasePrice)}</span>
+                <span className="shrink-0 text-slate-500">{chf(purchase.purchasePrice)}</span>
               </Link>
             ))}
             {contact.salesAsBuyer.map((sale) => (
               <Link key={sale.id} to={`/fahrzeuge/${sale.vehicle?.id ?? ""}`} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-50">
-                <span className="flex flex-wrap items-center gap-2 text-slate-700">
-                  <BadgeGroup>
-                    <Badge className="bg-sky-50 text-sky-700 ring-sky-200">Verkauf</Badge>
-                    <Badge className="bg-slate-100 text-slate-600 ring-slate-200">{SALE_STATUS_LABELS[sale.status]}</Badge>
-                  </BadgeGroup>
+                <span className="flex items-center gap-2 text-slate-700">
+                  <Badge className="w-28 shrink-0 justify-center bg-sky-50 text-sky-700 ring-sky-200">Verkauf</Badge>
                   <span>{sale.vehicle ? `${sale.vehicle.make} ${sale.vehicle.model}` : "—"}</span>
+                  {sale.status === "ABGESCHLOSSEN" ? (
+                    <Badge className="w-28 shrink-0 justify-center bg-slate-100 text-slate-600 ring-slate-200">Abgeschlossen</Badge>
+                  ) : null}
                 </span>
-                <span className="text-slate-500">{chf(sale.salePrice)}</span>
+                <span className="shrink-0 text-slate-500">{chf(sale.salePrice)}</span>
               </Link>
             ))}
             {contact.dealCount === 0 ? <p className="text-slate-400">Noch keine Vorgänge.</p> : null}

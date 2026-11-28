@@ -248,10 +248,10 @@ async function main() {
   // Verkaufsvorgang (Reserviert) mit Zusatzleistung — Phase-E-Demo.
   const golfSale = await ensureSale(golf.id, {
     buyerId: petra.id,
-    status: "INTERESSENT",
+    status: "VERKAUFT",
     salePrice: 22400,
     paymentMethod: "UEBERWEISUNG",
-    notes: "Herr Hofer aus Schaffhausen, Reservierung bis Ende der Woche.",
+    notes: "Frau Beispiel: Kaufvertrag unterschrieben, Anzahlung eingegangen, Rest offen.",
   });
   if (golfSale) {
     await ensureAddon(golfSale.id, "Occasionsgarantie 12 Monate", { provider: "Autogarantie Partner", price: 690 });

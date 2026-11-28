@@ -269,7 +269,7 @@ export default function FahrzeugDetail() {
     notes: string;
   }>({
     buyerId: "",
-    status: "INTERESSENT",
+    status: "VERKAUFT",
     salePrice: "",
     paymentMethod: "UEBERWEISUNG",
     leasingPartner: "",
@@ -362,7 +362,7 @@ export default function FahrzeugDetail() {
     const s = vehicle.sale;
     setSaleForm({
       buyerId: s?.buyerId ?? "",
-      status: s?.status ?? "INTERESSENT",
+      status: s?.status ?? "VERKAUFT",
       salePrice: s?.salePrice?.toString() ?? vehicle.targetSalePrice?.toString() ?? "",
       paymentMethod: s?.paymentMethod ?? "UEBERWEISUNG",
       leasingPartner: s?.leasingPartner ?? "",

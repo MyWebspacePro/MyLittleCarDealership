@@ -317,7 +317,6 @@ enum SalePaymentMethod {
 }
 
 enum SaleStatus {
-  INTERESSENT
   VERKAUFT
   ABGESCHLOSSEN
 }
@@ -328,7 +327,7 @@ model SaleDeal {
   vehicleId      String @unique
   buyer          Contact?          @relation(fields: [buyerId], references: [id], onDelete: SetNull)
   buyerId        String?
-  status         SaleStatus        @default(INTERESSENT)
+  status         SaleStatus        @default(VERKAUFT)
   salePrice      Decimal? @db.Decimal(12, 2)
   paymentMethod  SalePaymentMethod @default(UEBERWEISUNG)
   leasingPartner String?
