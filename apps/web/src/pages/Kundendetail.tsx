@@ -201,7 +201,7 @@ export default function Kundendetail() {
               </button>
             }
           />
-          <div className="mt-2 space-y-3 px-5 pb-5 text-sm">
+          <div className="mt-2 space-y-4 px-5 pb-5 text-sm">
             {/* Adresse */}
             <div className="space-y-1.5">
               {contact.type === "FIRMA" ? (
