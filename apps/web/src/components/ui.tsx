@@ -136,6 +136,17 @@ export function Badge({ className = "", children }: { className?: string; childr
   );
 }
 
+// Mehrere Pillen in einem Bereich: alle gleich breit — so breit wie die
+// breiteste Pille der Gruppe (inline-grid mit gleichen Spalten; gilt je
+// Zeile/Bereich, nicht seitenweit).
+export function BadgeGroup({ className = "", children }: { className?: string; children: ReactNode }) {
+  return (
+    <span className={`inline-grid grid-flow-col auto-cols-fr items-center gap-1.5 [&>*]:justify-center ${className}`}>
+      {children}
+    </span>
+  );
+}
+
 export function Alert({ kind = "error", children }: { kind?: "error" | "success" | "info"; children: ReactNode }) {
   const styles = {
     error: "border-rose-200 bg-rose-50 text-rose-800",

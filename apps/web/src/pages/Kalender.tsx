@@ -14,7 +14,7 @@ import {
   type AppointmentType,
   type ContactListItem,
 } from "../lib/types";
-import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Select, Spinner } from "../components/ui";
+import { Alert, Badge, BadgeGroup, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Select, Spinner } from "../components/ui";
 
 // Kalender: kommende Termine, gruppiert nach Tag — und Termine direkt hier
 // anlegen/bearbeiten (Probefahrt, Besichtigung, Rückruf …), inkl.
@@ -178,8 +178,10 @@ export default function Kalender() {
                   <div key={a.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <Badge className="bg-slate-100 text-slate-700 ring-slate-200">{APPOINTMENT_TYPE_LABELS[a.type]}</Badge>
-                        <Badge className={APPOINTMENT_STATUS_STYLES[a.status]}>{APPOINTMENT_STATUS_LABELS[a.status]}</Badge>
+                        <BadgeGroup>
+                          <Badge className="bg-slate-100 text-slate-700 ring-slate-200">{APPOINTMENT_TYPE_LABELS[a.type]}</Badge>
+                          <Badge className={APPOINTMENT_STATUS_STYLES[a.status]}>{APPOINTMENT_STATUS_LABELS[a.status]}</Badge>
+                        </BadgeGroup>
                         <span className="text-sm font-medium text-slate-800">{formatDateTime(a.startsAt)}</span>
                       </div>
                       <p className="mt-0.5 font-semibold text-slate-900">{a.title}</p>

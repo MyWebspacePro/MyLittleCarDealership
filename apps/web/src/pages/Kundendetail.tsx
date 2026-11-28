@@ -25,7 +25,7 @@ import {
   type ContactDetail,
   type CustomerInvoiceInfo,
 } from "../lib/types";
-import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Select, Spinner } from "../components/ui";
+import { Alert, Badge, BadgeGroup, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Select, Spinner } from "../components/ui";
 import ContactFormModal, { type ContactFormValues } from "../components/ContactFormModal";
 
 // CRM-Kundendetail (Phase H): Stammdaten mit klickbaren Nummern (tel: —
@@ -271,9 +271,11 @@ export default function Kundendetail() {
             {contact.salesAsBuyer.map((sale) => (
               <Link key={sale.id} to={`/fahrzeuge/${sale.vehicle?.id ?? ""}`} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-50">
                 <span className="flex flex-wrap items-center gap-2 text-slate-700">
-                  <Badge className="bg-sky-50 text-sky-700 ring-sky-200">Verkauf</Badge>
+                  <BadgeGroup>
+                    <Badge className="bg-sky-50 text-sky-700 ring-sky-200">Verkauf</Badge>
+                    <Badge className="bg-slate-100 text-slate-600 ring-slate-200">{SALE_STATUS_LABELS[sale.status]}</Badge>
+                  </BadgeGroup>
                   <span>{sale.vehicle ? `${sale.vehicle.make} ${sale.vehicle.model}` : "—"}</span>
-                  <Badge className="bg-slate-100 text-slate-600 ring-slate-200">{SALE_STATUS_LABELS[sale.status]}</Badge>
                 </span>
                 <span className="text-slate-500">{chf(sale.salePrice)}</span>
               </Link>
@@ -375,9 +377,11 @@ export default function Kundendetail() {
                     <div className="min-w-0">
                       <p className="text-[11px] font-medium text-slate-400">{formatDateTime(entry.occurredAt)}</p>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                        <Badge className={COMMUNICATION_DIRECTION_STYLES[entry.direction]}>{COMMUNICATION_DIRECTION_LABELS[entry.direction]}</Badge>
-                        <Badge className="bg-slate-100 text-slate-600 ring-slate-200">{PURCHASE_CHANNEL_LABELS[entry.channel]}</Badge>
-                        <Badge className="bg-white text-slate-400 ring-slate-200">{COMMUNICATION_SOURCE_LABELS[entry.source]}</Badge>
+                        <BadgeGroup>
+                          <Badge className={COMMUNICATION_DIRECTION_STYLES[entry.direction]}>{COMMUNICATION_DIRECTION_LABELS[entry.direction]}</Badge>
+                          <Badge className="bg-slate-100 text-slate-600 ring-slate-200">{PURCHASE_CHANNEL_LABELS[entry.channel]}</Badge>
+                          <Badge className="bg-white text-slate-400 ring-slate-200">{COMMUNICATION_SOURCE_LABELS[entry.source]}</Badge>
+                        </BadgeGroup>
                         {entry.vehicleTitle ? (
                           <Link to={`/fahrzeuge/${entry.vehicleId}`} className="text-xs text-slate-500 hover:underline">
                             {entry.vehicleTitle}

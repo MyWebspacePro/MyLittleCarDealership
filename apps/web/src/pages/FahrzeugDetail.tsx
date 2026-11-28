@@ -88,7 +88,7 @@ import {
   type WorkOrderStatus,
   type WorkOrderType,
 } from "../lib/types";
-import { Alert, Badge, Button, Card, CardHeader, Field, Input, Modal, Select, Spinner } from "../components/ui";
+import { Alert, Badge, BadgeGroup, Button, Card, CardHeader, Field, Input, Modal, Select, Spinner } from "../components/ui";
 
 type Tab = "uebersicht" | "ankauf" | "auftraege" | "verkauf" | "anfragen" | "termine";
 
@@ -1558,9 +1558,11 @@ export default function FahrzeugDetail() {
                   <div key={w.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <Badge className="bg-slate-100 text-slate-700 ring-slate-200">{WORK_ORDER_TYPE_LABELS[w.type]}</Badge>
-                        <Badge className="bg-slate-50 text-slate-500 ring-slate-200">{PROVIDER_TYPE_LABELS[w.providerType]}</Badge>
-                        <Badge className={WORK_ORDER_STATUS_STYLES[w.status]}>{WORK_ORDER_STATUS_LABELS[w.status]}</Badge>
+                        <BadgeGroup>
+                          <Badge className="bg-slate-100 text-slate-700 ring-slate-200">{WORK_ORDER_TYPE_LABELS[w.type]}</Badge>
+                          <Badge className="bg-slate-50 text-slate-500 ring-slate-200">{PROVIDER_TYPE_LABELS[w.providerType]}</Badge>
+                          <Badge className={WORK_ORDER_STATUS_STYLES[w.status]}>{WORK_ORDER_STATUS_LABELS[w.status]}</Badge>
+                        </BadgeGroup>
                         <span className="text-[11px] text-slate-400">
                           {w.plannedFor ? `geplant: ${formatDate(w.plannedFor)}` : null}
                           {w.completedAt ? ` · fertig: ${formatDate(w.completedAt)}` : null}
@@ -1906,14 +1908,16 @@ export default function FahrzeugDetail() {
                               <span className="text-sm font-semibold text-slate-800">
                                 {inv.isCredit ? "Gutschrift" : "Rechnung"} {inv.number}
                               </span>
-                              <Badge className={`${INVOICE_STATUS_STYLES[inv.status]} ring-slate-200`}>{INVOICE_STATUS_LABELS[inv.status]}</Badge>
-                              {overdue ? <Badge className="bg-rose-50 text-rose-700 ring-rose-200">Überfällig seit {formatDate(inv.dueAt)}</Badge> : null}
-                              {inv.reminderLevel ? (
-                                <Badge className="bg-amber-50 text-amber-700 ring-amber-200">
-                                  {REMINDER_LEVEL_LABELS[inv.reminderLevel]}
-                                  {inv.reminderDueAt ? ` · Frist ${formatDate(inv.reminderDueAt)}` : ""}
-                                </Badge>
-                              ) : null}
+                              <BadgeGroup>
+                                <Badge className={`${INVOICE_STATUS_STYLES[inv.status]} ring-slate-200`}>{INVOICE_STATUS_LABELS[inv.status]}</Badge>
+                                {overdue ? <Badge className="bg-rose-50 text-rose-700 ring-rose-200">Überfällig seit {formatDate(inv.dueAt)}</Badge> : null}
+                                {inv.reminderLevel ? (
+                                  <Badge className="bg-amber-50 text-amber-700 ring-amber-200">
+                                    {REMINDER_LEVEL_LABELS[inv.reminderLevel]}
+                                    {inv.reminderDueAt ? ` · Frist ${formatDate(inv.reminderDueAt)}` : ""}
+                                  </Badge>
+                                ) : null}
+                              </BadgeGroup>
                               <span className="text-sm text-slate-600">{chf(inv.totalAmount)}</span>
                               <span className="text-[11px] text-slate-400">{formatDate(inv.issuedAt)}</span>
                               <span className="ml-auto flex items-center gap-1.5">
@@ -2065,17 +2069,19 @@ export default function FahrzeugDetail() {
                 return (
                   <div key={inquiry.id} className="px-5 py-3.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Badge className="bg-slate-100 text-slate-600 ring-slate-200">{PURCHASE_CHANNEL_LABELS[inquiry.channel]}</Badge>
+                      <BadgeGroup>
+                        <Badge className="bg-slate-100 text-slate-600 ring-slate-200">{PURCHASE_CHANNEL_LABELS[inquiry.channel]}</Badge>
+                        {inquiry.resolvedAt ? (
+                          <Badge className="bg-emerald-50 text-emerald-700 ring-emerald-200">Erledigt</Badge>
+                        ) : inquiry.nextFollowUpAt ? (
+                          <Badge className={followUpOverdue ? "bg-rose-50 text-rose-700 ring-rose-200" : "bg-amber-50 text-amber-700 ring-amber-200"}>
+                            Wiedervorlage {formatDate(inquiry.nextFollowUpAt)}
+                          </Badge>
+                        ) : null}
+                      </BadgeGroup>
                       <span className="text-sm font-semibold text-slate-800">
                         {inquiry.contact?.displayName ?? inquiry.contactName ?? "Unbekannt"}
                       </span>
-                      {inquiry.resolvedAt ? (
-                        <Badge className="bg-emerald-50 text-emerald-700 ring-emerald-200">Erledigt</Badge>
-                      ) : inquiry.nextFollowUpAt ? (
-                        <Badge className={followUpOverdue ? "bg-rose-50 text-rose-700 ring-rose-200" : "bg-amber-50 text-amber-700 ring-amber-200"}>
-                          Wiedervorlage {formatDate(inquiry.nextFollowUpAt)}
-                        </Badge>
-                      ) : null}
                       <span className="text-[11px] text-slate-400">{formatDateTime(inquiry.createdAt)}</span>
                     </div>
                     {inquiry.subject ? <p className="mt-1 text-sm font-medium text-slate-700">{inquiry.subject}</p> : null}

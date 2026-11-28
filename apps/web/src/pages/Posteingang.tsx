@@ -24,7 +24,7 @@ import {
   EMAIL_STATUS_STYLES,
   type EmailLogInfo,
 } from "../lib/types";
-import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Select, Spinner } from "../components/ui";
+import { Alert, Badge, BadgeGroup, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Select, Spinner } from "../components/ui";
 
 type FormState = {
   channel: PurchaseChannel;
@@ -339,10 +339,12 @@ export default function Posteingang() {
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <Badge className={EMAIL_STATUS_STYLES[email.status]}>{EMAIL_STATUS_LABELS[email.status]}</Badge>
-                        {email.isNewContact ? (
-                          <Badge className="bg-amber-50 text-amber-700 ring-amber-200">Neuer Kontakt angelegt</Badge>
-                        ) : null}
+                        <BadgeGroup>
+                          <Badge className={EMAIL_STATUS_STYLES[email.status]}>{EMAIL_STATUS_LABELS[email.status]}</Badge>
+                          {email.isNewContact ? (
+                            <Badge className="bg-amber-50 text-amber-700 ring-amber-200">Neuer Kontakt angelegt</Badge>
+                          ) : null}
+                        </BadgeGroup>
                         {email.contactName ? <span className="text-xs text-slate-500">Kontaktverknüpfung: {email.contactName}</span> : null}
                         <span className="text-[11px] text-slate-400">{formatDate(email.receivedAt)}</span>
                       </div>
@@ -443,8 +445,10 @@ export default function Posteingang() {
                   }}
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge className={LEAD_STATUS_STYLES[lead.status]}>{LEAD_STATUS_LABELS[lead.status]}</Badge>
-                    <Badge className="bg-slate-100 text-slate-600 ring-slate-200">{PURCHASE_CHANNEL_LABELS[lead.channel]}</Badge>
+                    <BadgeGroup>
+                      <Badge className={LEAD_STATUS_STYLES[lead.status]}>{LEAD_STATUS_LABELS[lead.status]}</Badge>
+                      <Badge className="bg-slate-100 text-slate-600 ring-slate-200">{PURCHASE_CHANNEL_LABELS[lead.channel]}</Badge>
+                    </BadgeGroup>
                     <span className="text-[11px] text-slate-400">{formatDate(lead.createdAt)}</span>
                   </div>
                   <p className="mt-1.5 font-semibold text-slate-900">{lead.sellerName ?? "Unbekannter Verkäufer"}</p>
