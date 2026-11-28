@@ -165,7 +165,6 @@ async function main() {
     street: "Beispielweg 12",
     zip: "8203",
     city: "Schaffhausen",
-    notes: "Zweiter Verkauf an uns — kaufte 2024 bereits eine Yaris Hybrid.",
   });
 
   const firma = await ensureContact({

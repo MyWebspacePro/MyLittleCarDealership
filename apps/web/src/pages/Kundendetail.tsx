@@ -25,6 +25,7 @@ import {
   type CustomerInvoiceInfo,
 } from "../lib/types";
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Select, Spinner } from "../components/ui";
+import ContactFormModal, { type ContactFormValues } from "../components/ContactFormModal";
 
 // CRM-Kundendetail (Phase H): Stammdaten mit klickbaren Nummern (tel: —
 // am Handy Direktwahl, am Mac via Apple Continuity), An-/Verkäufe,
@@ -48,6 +49,8 @@ export default function Kundendetail() {
   const [entryModalOpen, setEntryModalOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<CommunicationEntry | null>(null);
   const [entryForm, setEntryForm] = useState<EntryForm>(emptyEntry);
+  const [contactModalOpen, setContactModalOpen] = useState(false);
+  const [contactError, setContactError] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
 
   const { data: contact, isLoading } = useQuery({
@@ -101,6 +104,15 @@ export default function Kundendetail() {
     mutationFn: (entryId: string) => api(`/communications/${entryId}`, { method: "DELETE" }),
     onSuccess: invalidate,
     onError: (err: Error) => setPageError(err.message),
+  });
+
+  const saveContactMutation = useMutation({
+    mutationFn: (values: ContactFormValues) => api(`/contacts/${id}`, { method: "PUT", body: JSON.stringify(values) }),
+    onSuccess: () => {
+      setContactModalOpen(false);
+      invalidate();
+    },
+    onError: (err: Error) => setContactError(err.message),
   });
 
   function openCreateEntry() {
@@ -171,7 +183,23 @@ export default function Kundendetail() {
       <div className="grid gap-4 lg:grid-cols-3">
         {/* Stammdaten + Klick-Kontakte */}
         <Card className="p-5">
-          <CardHeader title="Kontakt" description="Direkt klickbar: Anrufen, E-Mail, WhatsApp." />
+          <CardHeader
+            title="Kontakt"
+            description="Direkt klickbar: Anrufen, E-Mail, WhatsApp."
+            actions={
+              <button
+                type="button"
+                onClick={() => {
+                  setContactError(null);
+                  setContactModalOpen(true);
+                }}
+                title="Kontaktdaten bearbeiten"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <Pencil size={15} />
+              </button>
+            }
+          />
           <div className="mt-2 space-y-2 text-sm">
             {contact.email ? (
               <p className="flex items-center gap-2">
@@ -410,6 +438,16 @@ export default function Kundendetail() {
           </div>
         </form>
       </Modal>
+
+      {/* Kontaktdaten bearbeiten */}
+      <ContactFormModal
+        open={contactModalOpen}
+        contact={contact}
+        pending={saveContactMutation.isPending}
+        error={contactError}
+        onClose={() => setContactModalOpen(false)}
+        onSubmit={(values) => saveContactMutation.mutate(values)}
+      />
     </div>
   );
 }
