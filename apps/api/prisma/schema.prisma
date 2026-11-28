@@ -318,7 +318,6 @@ enum SalePaymentMethod {
 
 enum SaleStatus {
   INTERESSENT
-  RESERVIERT
   VERKAUFT
   ABGESCHLOSSEN
 }

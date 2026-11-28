@@ -204,7 +204,7 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
 
   const saleBody = z.object({
     buyerId: z.string().min(1).nullish(),
-    status: z.enum(["INTERESSENT", "RESERVIERT", "VERKAUFT", "ABGESCHLOSSEN"]).default("INTERESSENT"),
+    status: z.enum(["INTERESSENT", "VERKAUFT", "ABGESCHLOSSEN"]).default("INTERESSENT"),
     salePrice: z.number().nonnegative().nullish(),
     paymentMethod: z.enum(["BAR", "UEBERWEISUNG", "LEASING", "FINANZIERUNG"]).default("UEBERWEISUNG"),
     leasingPartner: z.string().trim().max(120).nullish(),

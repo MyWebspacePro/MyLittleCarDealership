@@ -247,7 +247,7 @@ async function main() {
   // Verkaufsvorgang (Reserviert) mit Zusatzleistung — Phase-E-Demo.
   const golfSale = await ensureSale(golf.id, {
     buyerId: petra.id,
-    status: "RESERVIERT",
+    status: "INTERESSENT",
     salePrice: 22400,
     paymentMethod: "UEBERWEISUNG",
     notes: "Herr Hofer aus Schaffhausen, Reservierung bis Ende der Woche.",
