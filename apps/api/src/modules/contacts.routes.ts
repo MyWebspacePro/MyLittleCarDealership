@@ -29,13 +29,17 @@ function serialize<T extends { type: "PRIVAT" | "FIRMA"; firstName: string | nul
 
 const contactCreateSchema = z.object({
   type: z.enum(["PRIVAT", "FIRMA"]).default("PRIVAT"),
+  salutation: z.enum(["FRAU", "HERR"]).nullish(),
   firstName: z.string().max(80).optional(),
   lastName: z.string().max(80).optional(),
   companyName: z.string().max(160).optional(),
+  contactPerson: z.string().max(160).optional(),
   email: z.string().max(200).optional(),
   phone: z.string().max(60).optional(),
   mobile: z.string().max(60).optional(),
+  whatsapp: z.boolean().optional(),
   street: z.string().max(160).optional(),
+  addressExtra: z.string().max(160).optional(),
   zip: z.string().max(16).optional(),
   city: z.string().max(80).optional(),
   notes: z.string().max(4000).optional(),
@@ -139,21 +143,25 @@ export async function contactRoutes(app: FastifyInstance): Promise<void> {
 
   app.post("/contacts", { preHandler: authGuard }, async (req, reply) => {
     const body = contactCreateSchema.parse(req.body);
-    const contact = await prisma.contact.create({
-      data: {
-        type: body.type,
-        firstName: normalize(body.firstName),
-        lastName: normalize(body.lastName),
-        companyName: normalize(body.companyName),
-        email: normalize(body.email),
-        phone: normalize(body.phone),
-        mobile: normalize(body.mobile),
-        street: normalize(body.street),
-        zip: normalize(body.zip),
-        city: normalize(body.city),
-        notes: normalize(body.notes),
-      },
-    });
+  const contact = await prisma.contact.create({
+    data: {
+      type: body.type,
+      salutation: body.salutation ?? null,
+      firstName: normalize(body.firstName),
+      lastName: normalize(body.lastName),
+      companyName: normalize(body.companyName),
+      contactPerson: normalize(body.contactPerson),
+      email: normalize(body.email),
+      phone: normalize(body.phone),
+      mobile: normalize(body.mobile),
+      whatsapp: body.whatsapp ?? false,
+      street: normalize(body.street),
+      addressExtra: normalize(body.addressExtra),
+      zip: normalize(body.zip),
+      city: normalize(body.city),
+      notes: normalize(body.notes),
+    },
+  });
     await audit(req.user!.id, "CREATE", "Contact", contact.id, { displayName: contactDisplayName(contact) });
     return reply.code(201).send(serialize(contact));
   });
@@ -164,12 +172,14 @@ export async function contactRoutes(app: FastifyInstance): Promise<void> {
     const existing = await prisma.contact.findUnique({ where: { id } });
     if (!existing) return reply.code(404).send({ error: "Kontakt nicht gefunden" });
 
-    const data: Partial<Record<string, string | null>> = {};
-    const fields = ["firstName", "lastName", "companyName", "email", "phone", "mobile", "street", "zip", "city", "notes"] as const;
+    const data: Record<string, string | boolean | null> = {};
+    const fields = ["firstName", "lastName", "companyName", "contactPerson", "email", "phone", "mobile", "street", "addressExtra", "zip", "city", "notes"] as const;
     for (const f of fields) {
       if (body[f] !== undefined) data[f] = normalize(body[f]);
     }
     if (body.type !== undefined) data.type = body.type;
+    if (body.salutation !== undefined) data.salutation = body.salutation ?? null;
+    if (body.whatsapp !== undefined) data.whatsapp = body.whatsapp;
 
     const contact = await prisma.contact.update({ where: { id }, data });
     await audit(req.user!.id, "UPDATE", "Contact", id, { fields: Object.keys(data) });

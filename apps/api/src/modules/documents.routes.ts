@@ -67,17 +67,25 @@ function vehicleRows(v: {
 
 function sellerAddressLines(seller: {
   type: "PRIVAT" | "FIRMA";
+  salutation?: "FRAU" | "HERR" | null;
   firstName: string | null;
   lastName: string | null;
   companyName: string | null;
+  contactPerson?: string | null;
   street: string | null;
+  addressExtra?: string | null;
   zip: string | null;
   city: string | null;
 }): string[] {
+  const name = contactDisplayName(seller);
+  const anrede = seller.salutation === "FRAU" ? "Frau" : seller.salutation === "HERR" ? "Herr" : null;
   return [
-    contactDisplayName(seller),
-    seller.type === "FIRMA" && seller.companyName && contactDisplayName(seller) !== seller.companyName ? seller.companyName : "",
+    name,
+    seller.type === "FIRMA" && seller.companyName && name !== seller.companyName ? seller.companyName : "",
+    seller.type === "FIRMA" && seller.contactPerson ? `z. Hd. ${seller.contactPerson}` : "",
+    ...(seller.type === "PRIVAT" && anrede ? [anrede] : []),
     seller.street ?? "",
+    seller.addressExtra ?? "",
     [seller.zip, seller.city].filter(Boolean).join(" "),
   ].filter(Boolean);
 }
@@ -99,7 +107,7 @@ async function loadDeal(id: string) {
     where: { id },
     include: {
       vehicle: true,
-      seller: { select: { type: true, firstName: true, lastName: true, companyName: true, street: true, zip: true, city: true } },
+      seller: { select: { type: true, salutation: true, firstName: true, lastName: true, companyName: true, contactPerson: true, street: true, addressExtra: true, zip: true, city: true } },
     },
   });
 }

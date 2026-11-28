@@ -85,18 +85,25 @@ function vehicleTitle(v: { make: string; model: string; variant: string | null }
 /** Empfänger-Zeilen aus einem Kontakt. */
 function debtorLines(c: {
   type: "PRIVAT" | "FIRMA";
+  salutation?: "FRAU" | "HERR" | null;
   firstName: string | null;
   lastName: string | null;
   companyName: string | null;
+  contactPerson?: string | null;
   street: string | null;
+  addressExtra?: string | null;
   zip: string | null;
   city: string | null;
 }): string[] {
   const name = contactDisplayName(c);
+  const anrede = c.salutation === "FRAU" ? "Frau" : c.salutation === "HERR" ? "Herr" : null;
   return [
     name,
     c.type === "FIRMA" && c.companyName && name !== c.companyName ? c.companyName : "",
+    c.type === "FIRMA" && c.contactPerson ? `z. Hd. ${c.contactPerson}` : "",
+    ...(c.type === "PRIVAT" && anrede ? [anrede] : []),
     c.street ?? "",
+    c.addressExtra ?? "",
     [c.zip, c.city].filter(Boolean).join(" "),
   ].filter(Boolean);
 }
@@ -161,10 +168,13 @@ async function loadSaleFull(vehicleId: string) {
       buyer: {
         select: {
           type: true,
+          salutation: true,
           firstName: true,
           lastName: true,
           companyName: true,
+          contactPerson: true,
           street: true,
+          addressExtra: true,
           zip: true,
           city: true,
           email: true,
@@ -532,7 +542,7 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
     const invoice = await prisma.invoice.findUnique({
       where: { id },
       include: {
-        saleDeal: { include: { vehicle: true, buyer: { select: { type: true, firstName: true, lastName: true, companyName: true, street: true, zip: true, city: true } }, addons: true, payments: true } },
+        saleDeal: { include: { vehicle: true, buyer: { select: { type: true, salutation: true, firstName: true, lastName: true, companyName: true, contactPerson: true, street: true, addressExtra: true, zip: true, city: true } }, addons: true, payments: true } },
       },
     });
     if (!invoice) return reply.code(404).send({ error: "Rechnung nicht gefunden" });
@@ -615,7 +625,7 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
     const { reason } = z.object({ reason: z.string().trim().min(3).max(300) }).parse(req.body ?? {});
     const invoice = await prisma.invoice.findUnique({
       where: { id },
-      include: { saleDeal: { include: { vehicle: true, buyer: { select: { type: true, firstName: true, lastName: true, companyName: true, street: true, zip: true, city: true } }, addons: true } } },
+      include: { saleDeal: { include: { vehicle: true, buyer: { select: { type: true, salutation: true, firstName: true, lastName: true, companyName: true, contactPerson: true, street: true, addressExtra: true, zip: true, city: true } }, addons: true } } },
     });
     if (!invoice) return reply.code(404).send({ error: "Rechnung nicht gefunden" });
     if (invoice.isCredit) return reply.code(400).send({ error: "Eine Gutschrift kann nicht selbst storniert werden." });
@@ -813,7 +823,7 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
     const vehicle = await prisma.vehicle.findUnique({
       where: { id },
       include: {
-        purchase: { include: { seller: { select: { type: true, firstName: true, lastName: true, companyName: true, street: true, zip: true, city: true } }, valuationItems: true } },
+        purchase: { include: { seller: { select: { type: true, salutation: true, firstName: true, lastName: true, companyName: true, contactPerson: true, street: true, addressExtra: true, zip: true, city: true } }, valuationItems: true } },
         sale: { include: { buyer: true, addons: true, payments: true, invoices: true } },
         workOrders: { include: { provider: { select: { name: true } } } },
       },

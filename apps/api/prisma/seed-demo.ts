@@ -146,6 +146,8 @@ async function main() {
   const max = await ensureContact({
     email: "max.muster@example.ch",
     type: "PRIVAT",
+    salutation: "HERR",
+    whatsapp: true,
     firstName: "Max",
     lastName: "Muster",
     mobile: "+41 79 123 45 67",
@@ -159,6 +161,8 @@ async function main() {
   const petra = await ensureContact({
     email: "petra.beispiel@example.ch",
     type: "PRIVAT",
+    salutation: "FRAU",
+    whatsapp: true,
     firstName: "Petra",
     lastName: "Beispiel",
     mobile: "+41 79 234 56 78",
@@ -171,6 +175,7 @@ async function main() {
     email: "fleet@musterlogistik.ch",
     type: "FIRMA",
     companyName: "Muster Logistik AG",
+    contactPerson: "R. Keller",
     phone: "+41 52 630 44 55",
     street: "Industriestrasse 12",
     zip: "9470",

@@ -168,9 +168,11 @@ export default function Kunden() {
                         {c.mobile ? (
                           <span className="inline-flex items-center gap-1.5">
                             <a href={`tel:${c.mobile.replace(/\s/g, "")}`} className="hover:underline" title="Anrufen (am Handy direkt, am Mac via Apple Continuity)">{c.mobile}</a>
-                            <a href={whatsappLink(c.mobile)} target="_blank" rel="noreferrer" title="WhatsApp öffnen" className="text-emerald-600 hover:text-emerald-700">
-                              <MessageCircle size={13} />
-                            </a>
+                            {c.whatsapp ? (
+                              <a href={whatsappLink(c.mobile)} target="_blank" rel="noreferrer" title="WhatsApp öffnen" className="text-emerald-600 hover:text-emerald-700">
+                                <MessageCircle size={13} />
+                              </a>
+                            ) : null}
                           </span>
                         ) : null}
                         {c.phone ? <a href={`tel:${c.phone.replace(/\s/g, "")}`} className="hover:underline">{c.phone}</a> : null}

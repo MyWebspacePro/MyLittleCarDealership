@@ -114,19 +114,29 @@ enum ContactType {
   FIRMA
 }
 
+// Anrede im Briefkopf und auf Vertrags-PDFs.
+enum ContactSalutation {
+  FRAU
+  HERR
+}
+
 model Contact {
-  id          String      @id @default(cuid())
-  type        ContactType @default(PRIVAT)
-  firstName   String?
-  lastName    String?
-  companyName String? // nur FIRMA
-  email       String?
-  phone       String?
-  mobile      String?
-  street      String?
-  zip         String?
-  city        String?
-  notes       String? @db.Text
+  id            String             @id @default(cuid())
+  type          ContactType        @default(PRIVAT)
+  salutation    ContactSalutation? // Frau / Herr (PRIVAT)
+  firstName     String?
+  lastName      String?
+  companyName   String? // nur FIRMA
+  contactPerson String? // Ansprechpartner (FIRMA)
+  email         String?
+  phone         String?
+  mobile        String?
+  whatsapp      Boolean            @default(false) // Mobil ist WhatsApp-fähig (Icon/Link nur dann)
+  street        String?
+  addressExtra  String? // Adresszusatz (c/o, Stockwerk …)
+  zip           String?
+  city          String?
+  notes         String?            @db.Text
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
 

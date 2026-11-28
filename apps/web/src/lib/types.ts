@@ -54,9 +54,20 @@ export const CONTACT_TYPE_LABELS: Record<ContactType, string> = {
   FIRMA: "Firmenkunde",
 };
 
+export type ContactSalutation = "FRAU" | "HERR";
+
+export const SALUTATION_LABELS: Record<ContactSalutation, string> = {
+  FRAU: "Frau",
+  HERR: "Herr",
+};
+
 export interface Contact {
   id: string;
   type: ContactType;
+  salutation: ContactSalutation | null;
+  contactPerson: string | null;
+  whatsapp: boolean;
+  addressExtra: string | null;
   firstName: string | null;
   lastName: string | null;
   companyName: string | null;
