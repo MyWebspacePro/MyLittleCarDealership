@@ -65,6 +65,12 @@ export default function Kunden() {
     setEditing(c);
   }
 
+  // Bearbeiten-Modal immer mit den FRISCHEN Daten füttern: Nach dem
+  // Speichern im Kundendetail zeigt die Liste beim Zurückkehren kurz den
+  // alten Query-Cache (Refetch läuft) — ohne diese Ableitung würde das
+  // Modal die veraltete Notiz zeigen.
+  const editingLive = editing ? ((data ?? []).find((c) => c.id === editing.id) ?? editing) : null;
+
   function closeModals() {
     setCreating(false);
     setEditing(null);
@@ -212,7 +218,7 @@ export default function Kunden() {
       {/* Anlegen / Bearbeiten */}
       <ContactFormModal
         open={creating || editing != null}
-        contact={editing}
+        contact={editingLive}
         pending={saveMutation.isPending}
         error={error}
         onClose={closeModals}
