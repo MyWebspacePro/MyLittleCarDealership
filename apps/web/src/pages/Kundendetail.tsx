@@ -345,35 +345,41 @@ export default function Kundendetail() {
                   ) : null}
                 </span>
                 <div className="rounded-xl border border-slate-100 bg-white px-4 py-3 shadow-sm">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge className={COMMUNICATION_DIRECTION_STYLES[entry.direction]}>{COMMUNICATION_DIRECTION_LABELS[entry.direction]}</Badge>
-                    <Badge className="bg-slate-100 text-slate-600 ring-slate-200">{PURCHASE_CHANNEL_LABELS[entry.channel]}</Badge>
-                    <Badge className="bg-white text-slate-400 ring-slate-200">{COMMUNICATION_SOURCE_LABELS[entry.source]}</Badge>
-                    {entry.vehicleTitle ? (
-                      <Link to={`/fahrzeuge/${entry.vehicleId}`} className="text-xs text-slate-500 hover:underline">
-                        {entry.vehicleTitle}
-                      </Link>
-                    ) : null}
-                    <span className="ml-auto text-[11px] text-slate-400">{formatDateTime(entry.occurredAt)}</span>
-                    <button
-                      type="button"
-                      onClick={() => openEditEntry(entry)}
-                      title="Eintrag bearbeiten"
-                      className="text-slate-300 hover:text-slate-700"
-                    >
-                      <Pencil size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => deleteEntryMutation.mutate(entry.id)}
-                      title="Eintrag löschen"
-                      className="text-slate-300 hover:text-rose-600"
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-medium text-slate-400">{formatDateTime(entry.occurredAt)}</p>
+                      {entry.subject ? <p className="mt-0.5 text-sm font-semibold text-slate-800">{entry.subject}</p> : null}
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <Badge className={COMMUNICATION_DIRECTION_STYLES[entry.direction]}>{COMMUNICATION_DIRECTION_LABELS[entry.direction]}</Badge>
+                        <Badge className="bg-slate-100 text-slate-600 ring-slate-200">{PURCHASE_CHANNEL_LABELS[entry.channel]}</Badge>
+                        <Badge className="bg-white text-slate-400 ring-slate-200">{COMMUNICATION_SOURCE_LABELS[entry.source]}</Badge>
+                        {entry.vehicleTitle ? (
+                          <Link to={`/fahrzeuge/${entry.vehicleId}`} className="text-xs text-slate-500 hover:underline">
+                            {entry.vehicleTitle}
+                          </Link>
+                        ) : null}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditEntry(entry)}
+                        title="Eintrag bearbeiten"
+                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                      >
+                        <Pencil size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteEntryMutation.mutate(entry.id)}
+                        title="Eintrag löschen"
+                        className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
                   </div>
-                  {entry.subject ? <p className="mt-1 text-sm font-semibold text-slate-800">{entry.subject}</p> : null}
-                  {entry.body ? <p className="mt-0.5 whitespace-pre-line text-sm text-slate-600">{entry.body}</p> : null}
+                  {entry.body ? <p className="mt-1.5 whitespace-pre-line text-sm text-slate-600">{entry.body}</p> : null}
                 </div>
               </li>
             ))}
