@@ -348,8 +348,7 @@ export default function Kundendetail() {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-[11px] font-medium text-slate-400">{formatDateTime(entry.occurredAt)}</p>
-                      {entry.subject ? <p className="mt-0.5 text-sm font-semibold text-slate-800">{entry.subject}</p> : null}
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
                         <Badge className={COMMUNICATION_DIRECTION_STYLES[entry.direction]}>{COMMUNICATION_DIRECTION_LABELS[entry.direction]}</Badge>
                         <Badge className="bg-slate-100 text-slate-600 ring-slate-200">{PURCHASE_CHANNEL_LABELS[entry.channel]}</Badge>
                         <Badge className="bg-white text-slate-400 ring-slate-200">{COMMUNICATION_SOURCE_LABELS[entry.source]}</Badge>
@@ -359,6 +358,7 @@ export default function Kundendetail() {
                           </Link>
                         ) : null}
                       </div>
+                      {entry.subject ? <p className="mt-1 text-sm font-semibold text-slate-800">{entry.subject}</p> : null}
                     </div>
                     <div className="flex shrink-0 gap-1">
                       <button
