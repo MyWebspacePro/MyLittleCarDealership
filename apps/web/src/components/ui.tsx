@@ -141,7 +141,7 @@ export function Badge({ className = "", children }: { className?: string; childr
 // Zeile/Bereich, nicht seitenweit).
 export function BadgeGroup({ className = "", children }: { className?: string; children: ReactNode }) {
   return (
-    <span className={`inline-grid grid-flow-col auto-cols-fr items-center gap-1.5 [&>*]:justify-center ${className}`}>
+    <span className={`inline-grid grid-flow-col items-center gap-1.5 [grid-auto-columns:1fr] [&>*]:justify-center ${className}`}>
       {children}
     </span>
   );
