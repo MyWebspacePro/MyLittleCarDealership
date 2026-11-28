@@ -201,50 +201,56 @@ export default function Kundendetail() {
               </button>
             }
           />
-          <div className="mt-2 space-y-1.5 px-5 pb-5 text-sm">
-            {contact.type === "FIRMA" ? (
-              <div>
-                <p className="font-semibold text-slate-900">{contact.displayName}</p>
-                {contact.contactPerson ? <p className="text-slate-600">Ansprechpartner: {contact.contactPerson}</p> : null}
-              </div>
-            ) : (
-              <div>
-                {contact.salutation ? <p className="text-xs text-slate-500">{SALUTATION_LABELS[contact.salutation]}</p> : null}
-                <p className="font-semibold text-slate-900">{contact.displayName}</p>
-              </div>
-            )}
-            {contact.street ? <p className="text-slate-600">{contact.street}</p> : null}
-            {contact.addressExtra ? <p className="text-slate-600">{contact.addressExtra}</p> : null}
-            {contact.zip || contact.city ? (
-              <p className="text-slate-600">{[contact.zip, contact.city].filter(Boolean).join(" ")}</p>
-            ) : null}
-            {contact.phone ? (
-              <p className="flex items-center gap-2 pt-1">
-                <a href={phone ?? "#"} className="text-slate-800 hover:underline">☎ {contact.phone}</a>
-              </p>
-            ) : null}
-            {contact.mobile ? (
-              <p className="flex items-center gap-2">
-                <a href={mobile ?? "#"} className="inline-flex items-center gap-2 text-slate-800 hover:underline">
-                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-                    <MessageCircle size={12} />
-                  </span>
-                  {contact.mobile}
-                </a>
-                {contact.whatsapp ? (
-                  <a href={whatsappLink(contact.mobile)} target="_blank" rel="noreferrer" className="text-xs text-emerald-600 hover:underline">
-                    WhatsApp
+          <div className="mt-2 space-y-3 px-5 pb-5 text-sm">
+            {/* Adresse */}
+            <div className="space-y-1.5">
+              {contact.type === "FIRMA" ? (
+                <div>
+                  <p className="font-semibold text-slate-900">{contact.displayName}</p>
+                  {contact.contactPerson ? <p className="text-slate-600">Ansprechpartner: {contact.contactPerson}</p> : null}
+                </div>
+              ) : (
+                <div>
+                  {contact.salutation ? <p className="text-xs text-slate-500">{SALUTATION_LABELS[contact.salutation]}</p> : null}
+                  <p className="font-semibold text-slate-900">{contact.displayName}</p>
+                </div>
+              )}
+              {contact.street ? <p className="text-slate-600">{contact.street}</p> : null}
+              {contact.addressExtra ? <p className="text-slate-600">{contact.addressExtra}</p> : null}
+              {contact.zip || contact.city ? (
+                <p className="text-slate-600">{[contact.zip, contact.city].filter(Boolean).join(" ")}</p>
+              ) : null}
+            </div>
+            {/* Telefon / E-Mail */}
+            <div className="space-y-1.5">
+              {contact.phone ? (
+                <p className="flex items-center gap-2">
+                  <a href={phone ?? "#"} className="text-slate-800 hover:underline">☎ {contact.phone}</a>
+                </p>
+              ) : null}
+              {contact.mobile ? (
+                <p className="flex items-center gap-2">
+                  <a href={mobile ?? "#"} className="inline-flex items-center gap-2 text-slate-800 hover:underline">
+                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                      <MessageCircle size={12} />
+                    </span>
+                    {contact.mobile}
                   </a>
-                ) : null}
-              </p>
-            ) : null}
-            {contact.email ? (
-              <p className="flex items-center gap-2">
-                <Mail size={14} className="text-slate-400" />
-                <a href={`mailto:${contact.email}`} className="text-slate-800 hover:underline">{contact.email}</a>
-              </p>
-            ) : null}
-            {!contact.email && !contact.mobile && !contact.phone ? <p className="text-slate-400">Keine Kontaktdaten erfasst.</p> : null}
+                  {contact.whatsapp ? (
+                    <a href={whatsappLink(contact.mobile)} target="_blank" rel="noreferrer" className="text-xs text-emerald-600 hover:underline">
+                      WhatsApp
+                    </a>
+                  ) : null}
+                </p>
+              ) : null}
+              {contact.email ? (
+                <p className="flex items-center gap-2">
+                  <Mail size={14} className="text-slate-400" />
+                  <a href={`mailto:${contact.email}`} className="text-slate-800 hover:underline">{contact.email}</a>
+                </p>
+              ) : null}
+              {!contact.email && !contact.mobile && !contact.phone ? <p className="text-slate-400">Keine Kontaktdaten erfasst.</p> : null}
+            </div>
             {contact.notes ? <p className="whitespace-pre-line rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">{contact.notes}</p> : null}
           </div>
         </Card>
