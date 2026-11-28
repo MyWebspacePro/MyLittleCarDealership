@@ -24,7 +24,7 @@ function Brand() {
       </div>
       <div className="min-w-0">
         <p className="truncate text-sm font-semibold leading-tight text-white">MyLittleCarDealership</p>
-        <p className="text-[10px] uppercase tracking-[0.18em] text-slate-500">Occasionshandel</p>
+        <p className="text-[0.625rem] uppercase tracking-[0.18em] text-slate-500">Occasionshandel</p>
       </div>
     </div>
   );
@@ -74,7 +74,7 @@ export default function Layout({ children }: { children?: ReactNode }) {
             </div>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-white">{user?.name}</p>
-              <p className="truncate text-[11px] text-slate-500">{user ? ROLE_LABELS[user.role] : ""}</p>
+              <p className="truncate text-[0.6875rem] text-slate-500">{user ? ROLE_LABELS[user.role] : ""}</p>
             </div>
             <button
               type="button"

@@ -346,7 +346,7 @@ export default function Posteingang() {
                           ) : null}
                         </BadgeGroup>
                         {email.contactName ? <span className="text-xs text-slate-500">Kontaktverknüpfung: {email.contactName}</span> : null}
-                        <span className="text-[11px] text-slate-400">{formatDate(email.receivedAt)}</span>
+                        <span className="text-[0.6875rem] text-slate-400">{formatDate(email.receivedAt)}</span>
                       </div>
                       <p className="mt-1.5 font-semibold text-slate-900">{email.subject ?? "(kein Betreff)"}</p>
                       <p className="text-sm text-slate-600">
@@ -449,7 +449,7 @@ export default function Posteingang() {
                       <Badge className={LEAD_STATUS_STYLES[lead.status]}>{LEAD_STATUS_LABELS[lead.status]}</Badge>
                       <Badge className="bg-slate-100 text-slate-600 ring-slate-200">{PURCHASE_CHANNEL_LABELS[lead.channel]}</Badge>
                     </BadgeGroup>
-                    <span className="text-[11px] text-slate-400">{formatDate(lead.createdAt)}</span>
+                    <span className="text-[0.6875rem] text-slate-400">{formatDate(lead.createdAt)}</span>
                   </div>
                   <p className="mt-1.5 font-semibold text-slate-900">{lead.sellerName ?? "Unbekannter Verkäufer"}</p>
                   <p className="text-sm text-slate-600">

@@ -976,7 +976,7 @@ export default function FahrzeugDetail() {
                         >
                           <ArrowLeftSquare size={14} />
                         </button>
-                        <span className="text-[10px] font-semibold text-white">{index + 1}</span>
+                        <span className="text-[0.625rem] font-semibold text-white">{index + 1}</span>
                         <button
                           type="button"
                           title="Nach rechts"
@@ -1088,7 +1088,7 @@ export default function FahrzeugDetail() {
                           {doc.originalName ?? doc.filename}
                         </button>
                       </div>
-                      <p className="mt-0.5 text-[11px] text-slate-400">{formatDate(doc.createdAt)}</p>
+                      <p className="mt-0.5 text-[0.6875rem] text-slate-400">{formatDate(doc.createdAt)}</p>
                     </div>
                     <div className="flex shrink-0 gap-1">
                       <button
@@ -1471,7 +1471,7 @@ export default function FahrzeugDetail() {
                       <div className="flex min-w-0 items-center gap-2">
                         <Badge className="bg-slate-100 text-slate-600 ring-slate-200">{GENERATED_DOC_LABELS[d.documentType]}</Badge>
                         <span className="truncate text-sm text-slate-700">{d.title}</span>
-                        <span className="text-[11px] text-slate-400">{formatDate(d.createdAt)}</span>
+                        <span className="text-[0.6875rem] text-slate-400">{formatDate(d.createdAt)}</span>
                       </div>
                       <div className="flex items-center gap-1">
                         <button
@@ -1563,7 +1563,7 @@ export default function FahrzeugDetail() {
                           <Badge className="bg-slate-50 text-slate-500 ring-slate-200">{PROVIDER_TYPE_LABELS[w.providerType]}</Badge>
                           <Badge className={WORK_ORDER_STATUS_STYLES[w.status]}>{WORK_ORDER_STATUS_LABELS[w.status]}</Badge>
                         </BadgeGroup>
-                        <span className="text-[11px] text-slate-400">
+                        <span className="text-[0.6875rem] text-slate-400">
                           {w.plannedFor ? `geplant: ${formatDate(w.plannedFor)}` : null}
                           {w.completedAt ? ` · fertig: ${formatDate(w.completedAt)}` : null}
                         </span>
@@ -1715,7 +1715,7 @@ export default function FahrzeugDetail() {
                   ))}
                 </div>
                 {equipment.length ? (
-                  <p className="mt-2 text-[11px] text-slate-500">Gewählt: {equipment.length} — erscheinen auf der A3-Tafel und im Inserat-Text.</p>
+                  <p className="mt-2 text-[0.6875rem] text-slate-500">Gewählt: {equipment.length} — erscheinen auf der A3-Tafel und im Inserat-Text.</p>
                 ) : null}
               </div>
 
@@ -1745,7 +1745,7 @@ export default function FahrzeugDetail() {
                     </a>
                   ) : null}
                 </div>
-                <p className="mt-1.5 text-[11px] text-slate-500">
+                <p className="mt-1.5 text-[0.6875rem] text-slate-500">
                   Der Link speist den QR-Code auf der A3-Tafel. Händlerportal:{" "}
                   {settings?.as24PortalUrl ? (
                     <a href={settings.as24PortalUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">
@@ -1919,7 +1919,7 @@ export default function FahrzeugDetail() {
                                 ) : null}
                               </BadgeGroup>
                               <span className="text-sm text-slate-600">{chf(inv.totalAmount)}</span>
-                              <span className="text-[11px] text-slate-400">{formatDate(inv.issuedAt)}</span>
+                              <span className="text-[0.6875rem] text-slate-400">{formatDate(inv.issuedAt)}</span>
                               <span className="ml-auto flex items-center gap-1.5">
                                 {!inv.isCredit && inv.status !== "BEZAHLT" && inv.status !== "STORNIERT" ? (
                                   <>
@@ -1970,7 +1970,7 @@ export default function FahrzeugDetail() {
                               </span>
                             </div>
                             {inv.reason ? <p className="mt-1 text-xs text-slate-500">Grund: {inv.reason}</p> : null}
-                            {inv.qrReference && !inv.isCredit ? <p className="mt-0.5 text-[11px] text-slate-400">QR-Referenz: {inv.qrReference.replace(/(.{5})/g, "$1 ").trim()}</p> : null}
+                            {inv.qrReference && !inv.isCredit ? <p className="mt-0.5 text-[0.6875rem] text-slate-400">QR-Referenz: {inv.qrReference.replace(/(.{5})/g, "$1 ").trim()}</p> : null}
                           </li>
                         );
                       })}
@@ -2082,7 +2082,7 @@ export default function FahrzeugDetail() {
                       <span className="text-sm font-semibold text-slate-800">
                         {inquiry.contact?.displayName ?? inquiry.contactName ?? "Unbekannt"}
                       </span>
-                      <span className="text-[11px] text-slate-400">{formatDateTime(inquiry.createdAt)}</span>
+                      <span className="text-[0.6875rem] text-slate-400">{formatDateTime(inquiry.createdAt)}</span>
                     </div>
                     {inquiry.subject ? <p className="mt-1 text-sm font-medium text-slate-700">{inquiry.subject}</p> : null}
                     {inquiry.summary ? <p className="mt-0.5 whitespace-pre-line text-sm text-slate-600">{inquiry.summary}</p> : null}

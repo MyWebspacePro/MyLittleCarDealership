@@ -283,7 +283,7 @@ export default function Users() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-100 text-[11px] uppercase tracking-wide text-slate-500">
+                <tr className="border-b border-slate-100 text-[0.6875rem] uppercase tracking-wide text-slate-500">
                   <th className="px-5 py-3 font-semibold">Name</th>
                   <th className="px-5 py-3 font-semibold">E-Mail</th>
                   <th className="px-5 py-3 font-semibold">Rolle</th>
@@ -296,7 +296,7 @@ export default function Users() {
                   <tr key={u.id} className="border-b border-slate-50 last:border-0 hover:bg-slate-50/60">
                     <td className="px-5 py-3">
                       <div className="flex items-center gap-3">
-                        <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-600">
+                        <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-slate-100 text-[0.6875rem] font-semibold text-slate-600">
                           {u.name
                             .split(" ")
                             .map((p) => p[0])

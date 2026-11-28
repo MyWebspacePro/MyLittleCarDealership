@@ -169,7 +169,7 @@ export default function Fahrzeuge() {
                         {v.make} {v.model}
                       </Link>
                       {v.variant ? <p className="text-xs text-slate-500">{v.variant}</p> : null}
-                      {v.plates ? <p className="text-[11px] text-slate-400">{v.plates}</p> : null}
+                      {v.plates ? <p className="text-[0.6875rem] text-slate-400">{v.plates}</p> : null}
                     </td>
                     <td className="px-3 py-3">
                       <Badge className={VEHICLE_STATUS_STYLES[v.status]}>{VEHICLE_STATUS_LABELS[v.status]}</Badge>
@@ -182,7 +182,7 @@ export default function Fahrzeuge() {
                       {v.purchase ? (
                         <span className="flex flex-col">
                           <span>{chf(v.purchase.purchasePrice ?? v.purchase.recommendedPrice)}</span>
-                          <span className="text-[11px] text-slate-400">{v.purchase.sellerName ?? "ohne Verkäufer"}</span>
+                          <span className="text-[0.6875rem] text-slate-400">{v.purchase.sellerName ?? "ohne Verkäufer"}</span>
                         </span>
                       ) : (
                         "–"

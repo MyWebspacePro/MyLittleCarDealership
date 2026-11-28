@@ -64,7 +64,7 @@ export default function Login() {
           </div>
           <div>
             <p className="text-sm font-semibold text-white">MyLittleCarDealership</p>
-            <p className="text-[10px] uppercase tracking-[0.18em] text-slate-500">Occasionshandel</p>
+            <p className="text-[0.625rem] uppercase tracking-[0.18em] text-slate-500">Occasionshandel</p>
           </div>
         </div>
 
@@ -95,7 +95,7 @@ export default function Login() {
           </ul>
         </div>
 
-        <p className="relative text-[11px] text-slate-600">
+        <p className="relative text-[0.6875rem] text-slate-600">
           © {new Date().getFullYear()} MyLittleCarDealership · Made in Switzerland
         </p>
       </div>
@@ -141,12 +141,12 @@ export default function Login() {
           </form>
 
           <div className="mt-8 rounded-xl border border-slate-200 bg-white px-4 py-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Demo-Zugang</p>
+            <p className="text-[0.6875rem] font-semibold uppercase tracking-wide text-slate-500">Demo-Zugang</p>
             <p className="mt-1 text-xs text-slate-600">
               <span className="font-medium text-slate-800">chef@mylittlecardealership.ch</span> ·{" "}
               <span className="font-mono text-slate-800">changeme</span>
             </p>
-            <p className="mt-1 text-[11px] text-slate-500">
+            <p className="mt-1 text-[0.6875rem] text-slate-500">
               Bitte ändere das Passwort nach dem ersten Login.
             </p>
           </div>

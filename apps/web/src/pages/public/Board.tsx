@@ -41,7 +41,7 @@ export function PublicVehicleCard({ vehicle }: { vehicle: PublicVehicle }) {
         <div className="flex items-start justify-between gap-2">
           <h3 className="text-base font-semibold text-slate-900">{vehicle.title}</h3>
           {vehicle.status === "AUFBEREITUNG" ? (
-            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-700">in Aufbereitung</span>
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[0.6875rem] font-semibold text-amber-700">in Aufbereitung</span>
           ) : null}
         </div>
         <p className="text-xl font-semibold text-slate-900">{vehicle.price != null ? chf(vehicle.price) : "Preis auf Anfrage"}</p>

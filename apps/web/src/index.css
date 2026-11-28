@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+/* Groessere Basisschrift: Tailwind-Groessen sind rem-basiert und skalieren
+   daher mit (18px statt 16px Standard). */
+html {
+  font-size: 18px;
+}
+
 html,
 body,
 #root {

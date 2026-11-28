@@ -375,7 +375,7 @@ export default function Kundendetail() {
                 <div className="rounded-xl border border-slate-100 bg-white px-4 py-3 shadow-sm">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-[11px] font-medium text-slate-400">{formatDateTime(entry.occurredAt)}</p>
+                      <p className="text-[0.6875rem] font-medium text-slate-400">{formatDateTime(entry.occurredAt)}</p>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
                         <BadgeGroup>
                           <Badge className={COMMUNICATION_DIRECTION_STYLES[entry.direction]}>{COMMUNICATION_DIRECTION_LABELS[entry.direction]}</Badge>
