@@ -107,7 +107,7 @@ export async function contactRoutes(app: FastifyInstance): Promise<void> {
             payments: { orderBy: { paidAt: "desc" }, select: { id: true, direction: true, amount: true, method: true, paidAt: true } },
           },
         },
-        _count: { select: { inquiries: true, appointments: true } },
+        _count: { select: { inquiries: true, appointments: true, purchasesAsSeller: true, salesAsBuyer: true } },
       },
     });
     if (!contact) return reply.code(404).send({ error: "Kontakt nicht gefunden" });
@@ -135,6 +135,7 @@ export async function contactRoutes(app: FastifyInstance): Promise<void> {
       ...serialize(contact),
       inquiryCount: contact._count.inquiries,
       appointmentCount: contact._count.appointments,
+      dealCount: contact._count.purchasesAsSeller + contact._count.salesAsBuyer,
       salesAsBuyer: contact.salesAsBuyer.map(({ invoices: _i, payments: _p, ...sale }) => sale),
       invoices,
       payments,

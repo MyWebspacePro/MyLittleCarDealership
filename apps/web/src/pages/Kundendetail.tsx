@@ -265,7 +265,9 @@ export default function Kundendetail() {
               <Link key={purchase.id} to={`/fahrzeuge/${purchase.vehicle?.id ?? ""}`} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-50">
                 <span className="flex items-center gap-2 text-slate-700">
                   <Badge className="w-28 shrink-0 justify-center bg-amber-50 text-amber-700 ring-amber-200">Ankauf</Badge>
-                  <span>{purchase.vehicle ? `${purchase.vehicle.make} ${purchase.vehicle.model}` : "—"}</span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {purchase.vehicle ? `${purchase.vehicle.make} ${purchase.vehicle.model}` : "—"}
+                  </span>
                 </span>
                 <span className="shrink-0 text-slate-500">{chf(purchase.purchasePrice)}</span>
               </Link>
@@ -274,7 +276,9 @@ export default function Kundendetail() {
               <Link key={sale.id} to={`/fahrzeuge/${sale.vehicle?.id ?? ""}`} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-50">
                 <span className="flex items-center gap-2 text-slate-700">
                   <Badge className="w-28 shrink-0 justify-center bg-sky-50 text-sky-700 ring-sky-200">Verkauf</Badge>
-                  <span>{sale.vehicle ? `${sale.vehicle.make} ${sale.vehicle.model}` : "—"}</span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {sale.vehicle ? `${sale.vehicle.make} ${sale.vehicle.model}` : "—"}
+                  </span>
                   {sale.status === "ABGESCHLOSSEN" ? (
                     <Badge className="w-28 shrink-0 justify-center bg-slate-100 text-slate-600 ring-slate-200">Abgeschlossen</Badge>
                   ) : null}
