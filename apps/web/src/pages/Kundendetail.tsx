@@ -182,7 +182,7 @@ export default function Kundendetail() {
 
       <div className="grid gap-4 lg:grid-cols-3">
         {/* Stammdaten + Klick-Kontakte */}
-        <Card className="p-5">
+        <Card>
           <CardHeader
             title="Kontakt"
             description="Direkt klickbar: Anrufen, E-Mail, WhatsApp."
@@ -200,7 +200,7 @@ export default function Kundendetail() {
               </button>
             }
           />
-          <div className="mt-2 space-y-2 text-sm">
+          <div className="mt-2 space-y-2 px-5 pb-5 text-sm">
             {contact.email ? (
               <p className="flex items-center gap-2">
                 <Mail size={14} className="text-slate-400" />
@@ -232,9 +232,9 @@ export default function Kundendetail() {
         </Card>
 
         {/* An-/Verkäufe */}
-        <Card className="p-5">
+        <Card>
           <CardHeader title="An-/Verkäufe" description={`${contact.dealCount} Vorgänge`} />
-          <div className="mt-2 space-y-1.5 text-sm">
+          <div className="mt-2 space-y-1.5 px-5 pb-5 text-sm">
             {contact.purchasesAsSeller.map((purchase) => (
               <Link key={purchase.id} to={`/fahrzeuge/${purchase.vehicle?.id ?? ""}`} className="flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-slate-50">
                 <span className="text-slate-700">
@@ -257,9 +257,9 @@ export default function Kundendetail() {
         </Card>
 
         {/* Rechnungshistorie */}
-        <Card className="p-5">
+        <Card>
           <CardHeader title="Rechnungen & Zahlungen" description="Historie über alle Verkaufsvorgänge." />
-          <div className="mt-2 space-y-2 text-sm">
+          <div className="mt-2 space-y-2 px-5 pb-5 text-sm">
             {contact.invoices.length === 0 ? (
               <p className="text-slate-400">Noch keine Rechnungen.</p>
             ) : (
