@@ -3,6 +3,7 @@
 // die E-Mail gesucht. Läuft lokal wie auf dem VPS (Lokal=VPS-Regel):
 //   npx tsx --env-file=.env prisma/seed-demo.ts
 import { PrismaClient } from "@prisma/client";
+import { buildQrReference, formatInvoiceNumber } from "../src/lib/qrr.js";
 
 const prisma = new PrismaClient();
 
@@ -254,6 +255,47 @@ async function main() {
   });
   if (golfSale) {
     await ensureAddon(golfSale.id, "Occasionsgarantie 12 Monate", { provider: "Autogarantie Partner", price: 690 });
+    // Rechnung zum Golf-Kauf (Phase-E-Ablauf nachgebildet): 23'090 total,
+    // 5'000 Anzahlung bezahlt → Status TEILZAHLUNG, Rest offen. Idempotent:
+    // nur anlegen, wenn der Verkaufsvorgang noch keine Rechnung hat.
+    const existingInvoice = await prisma.invoice.findFirst({ where: { saleDealId: golfSale.id } });
+    if (!existingInvoice) {
+      const year = new Date().getFullYear();
+      const setting = await prisma.setting.findUnique({ where: { id: 1 } });
+      const invoiceCounter = (setting?.invoiceCounter ?? 1) + 1;
+      const qrrCounter = (setting?.qrrCounter ?? 1) + 1;
+      await prisma.setting.update({ where: { id: 1 }, data: { invoiceCounter, qrrCounter } });
+      const qrIban = setting?.qrIban ?? "";
+      const qrReference = qrIban ? buildQrReference(qrIban, qrrCounter - 1) : null;
+      const totalAmount = 22400 + 690;
+      const netAmount = Math.round((totalAmount / 1.081) * 100) / 100;
+      const issuedAt = new Date(Date.now() - 10 * 86_400_000);
+      await prisma.invoice.create({
+        data: {
+          number: formatInvoiceNumber(year, invoiceCounter - 1),
+          saleDealId: golfSale.id,
+          subject: "Occasion VW Golf",
+          status: "TEILZAHLUNG",
+          netAmount,
+          vatRate: 8.1,
+          vatAmount: Math.round((totalAmount - netAmount) * 100) / 100,
+          totalAmount,
+          issuedAt,
+          dueAt: new Date(issuedAt.getTime() + 30 * 86_400_000),
+          qrReference,
+        },
+      });
+      await prisma.payment.create({
+        data: {
+          saleDealId: golfSale.id,
+          direction: "EINGANG",
+          amount: 5000,
+          method: "UEBERWEISUNG",
+          paidAt: new Date(Date.now() - 7 * 86_400_000),
+          notes: "Anzahlung",
+        },
+      });
+    }
   }
   // Demo-Termine: morgen 14:00 bzw. übermorgen 10:00 (stabil für Kalender-Demo).
   const probeStart = new Date();
