@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowLeftSquare, ArrowRightSquare, Mail, MessageCircle, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowLeftSquare, ArrowRightSquare, Mail, MessageCircle, Pencil, Phone, Plus, Trash2 } from "lucide-react";
 import { api, apiDownload } from "../lib/api";
 import {
   chf,
@@ -225,17 +225,18 @@ export default function Kundendetail() {
             <div className="space-y-1.5">
               {contact.phone ? (
                 <p className="flex items-center gap-2">
-                  <a href={phone ?? "#"} className="text-slate-800 hover:underline">☎ {contact.phone}</a>
+                  <span className="flex w-5 shrink-0 justify-center">
+                    <Phone size={15} className="text-slate-400" />
+                  </span>
+                  <a href={phone ?? "#"} className="text-slate-800 hover:underline">{contact.phone}</a>
                 </p>
               ) : null}
               {contact.mobile ? (
                 <p className="flex items-center gap-2">
-                  <a href={mobile ?? "#"} className="inline-flex items-center gap-2 text-slate-800 hover:underline">
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-                      <MessageCircle size={12} />
-                    </span>
-                    {contact.mobile}
-                  </a>
+                  <span className="flex w-5 shrink-0 justify-center">
+                    <MessageCircle size={15} className="text-emerald-500" />
+                  </span>
+                  <a href={mobile ?? "#"} className="text-slate-800 hover:underline">{contact.mobile}</a>
                   {contact.whatsapp ? (
                     <a href={whatsappLink(contact.mobile)} target="_blank" rel="noreferrer" className="text-xs text-emerald-600 hover:underline">
                       WhatsApp
@@ -245,7 +246,9 @@ export default function Kundendetail() {
               ) : null}
               {contact.email ? (
                 <p className="flex items-center gap-2">
-                  <Mail size={14} className="text-slate-400" />
+                  <span className="flex w-5 shrink-0 justify-center">
+                    <Mail size={15} className="text-slate-400" />
+                  </span>
                   <a href={`mailto:${contact.email}`} className="text-slate-800 hover:underline">{contact.email}</a>
                 </p>
               ) : null}
