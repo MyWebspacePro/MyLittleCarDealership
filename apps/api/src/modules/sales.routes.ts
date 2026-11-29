@@ -522,14 +522,62 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
     const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
     const invoice = await prisma.invoice.findUnique({ where: { id } });
     if (!invoice) return reply.code(404).send({ error: "Rechnung nicht gefunden" });
-    if (!invoice.pdfPath || !isSafeFilename(invoice.pdfPath)) {
-      return reply.code(404).send({ error: "Für diese Rechnung wurde noch kein PDF erzeugt." });
+
+    let pdfPath = invoice.pdfPath && isSafeFilename(invoice.pdfPath) ? invoice.pdfPath : null;
+    const storedOk = pdfPath
+      ? await stat(path.join(DOCUMENTS_DIR, pdfPath))
+          .then((s2) => s2.isFile())
+          .catch(() => false)
+      : false;
+
+    // On-Demand-Render: nachträglich erfasste oder verlorene Rechnungs-PDFs
+    // werden beim ersten Aufruf aus den Vorgangsdaten erzeugt und gespeichert.
+    if (!pdfPath || !storedOk) {
+      const sale = invoice.saleDealId
+        ? await prisma.saleDeal.findUnique({
+            where: { id: invoice.saleDealId },
+            include: {
+              vehicle: true,
+              addons: true,
+              buyer: { select: { type: true, salutation: true, firstName: true, lastName: true, companyName: true, contactPerson: true, street: true, addressExtra: true, zip: true, city: true } },
+            },
+          })
+        : null;
+      if (!sale?.vehicle || !sale.buyer) return reply.code(404).send({ error: "Für diese Rechnung wurde noch kein PDF erzeugt." });
+      const c = await company();
+      const netAmount = Number(invoice.netAmount ?? 0);
+      const vatAmount = Number(invoice.vatAmount ?? 0);
+      const feesTotal = Number(invoice.feesAmount ?? 0);
+      const total = Number(invoice.totalAmount ?? round2(netAmount + vatAmount + feesTotal));
+      const buffer = await renderInvoicePdf(
+        {
+          company: c,
+          invoiceNumber: invoice.number,
+          qrReference: invoice.qrReference,
+          issuedAt: invoice.issuedAt ?? new Date(),
+          dueAt: invoice.dueAt ?? new Date(),
+          debtorLines: debtorLines(sale.buyer),
+          subject: invoice.subject ?? `Occasion ${vehicleTitle(sale.vehicle)} — Verkaufsrechnung`,
+          positions: invoicePositions(vehicleTitle(sale.vehicle), Number(sale.salePrice), sale.addons),
+          fees: invoice.feesAmount ? [{ description: invoice.feesDescription ?? "Abgaben", amount: Number(invoice.feesAmount) }] : [],
+          deductions: sale.tradeInCredit
+            ? [{ description: `Abzugsposten Eintausch${sale.tradeInDescription ? ` (${sale.tradeInDescription})` : ""}`, amount: Number(sale.tradeInCredit) }]
+            : [],
+          vatRate: invoice.vatRate != null ? Number(invoice.vatRate) : 8.1,
+          subtotalGross: round2(netAmount + vatAmount),
+          vatAmount,
+          netAmount,
+          feesTotal,
+          total,
+        },
+        { withQr: Boolean(invoice.qrReference) },
+      );
+      pdfPath = await saveGeneratedFile(DOCUMENTS_DIR, buffer);
+      await prisma.invoice.update({ where: { id }, data: { pdfPath } });
     }
-    const full = path.join(DOCUMENTS_DIR, invoice.pdfPath);
-    if (!(await stat(full).then((s2) => s2.isFile()).catch(() => false))) {
-      return reply.code(404).send({ error: "PDF-Datei nicht gefunden." });
-    }
-    reply.header("Content-Type", mimeForFilename(invoice.pdfPath) ?? "application/pdf");
+
+    const full = path.join(DOCUMENTS_DIR, pdfPath);
+    reply.header("Content-Type", mimeForFilename(pdfPath) ?? "application/pdf");
     reply.header("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(`${invoice.number}.pdf`)}`);
     return reply.send(createReadStream(full));
   });
