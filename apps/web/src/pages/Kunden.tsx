@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MessageCircle, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
-import { CONTACT_TYPE_LABELS, whatsappLink, type Contact, type ContactListItem, type ContactType } from "../lib/types";
+import { CONTACT_TYPE_LABELS, formatPhone, whatsappLink, type Contact, type ContactListItem, type ContactType } from "../lib/types";
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, Input, Modal, Spinner } from "../components/ui";
 import ContactFormModal, { type ContactFormValues } from "../components/ContactFormModal";
 
@@ -167,15 +167,15 @@ export default function Kunden() {
                       <div className="flex flex-col text-slate-600">
                         {c.mobile ? (
                           <span className="inline-flex items-center gap-1.5">
-                            <a href={`tel:${c.mobile.replace(/\s/g, "")}`} className="hover:underline" title="Anrufen (am Handy direkt, am Mac via Apple Continuity)">{c.mobile}</a>
+                            <a href={`tel:${formatPhone(c.mobile).replace(/\s/g, "")}`} className="hover:underline" title="Anrufen (am Handy direkt, am Mac via Apple Continuity)">{formatPhone(c.mobile)}</a>
                             {c.whatsapp ? (
-                              <a href={whatsappLink(c.mobile)} target="_blank" rel="noreferrer" title="WhatsApp öffnen" className="text-emerald-600 hover:text-emerald-700">
+                              <a href={whatsappLink(formatPhone(c.mobile))} target="_blank" rel="noreferrer" title="WhatsApp öffnen" className="text-emerald-600 hover:text-emerald-700">
                                 <MessageCircle size={13} />
                               </a>
                             ) : null}
                           </span>
                         ) : null}
-                        {c.phone ? <a href={`tel:${c.phone.replace(/\s/g, "")}`} className="hover:underline">{c.phone}</a> : null}
+                        {c.phone ? <a href={`tel:${formatPhone(c.phone).replace(/\s/g, "")}`} className="hover:underline">{formatPhone(c.phone)}</a> : null}
                         {c.email ? <a href={`mailto:${c.email}`} className="text-xs text-slate-500 hover:underline">{c.email}</a> : null}
                         {!c.mobile && !c.phone && !c.email ? <span className="text-slate-400">–</span> : null}
                       </div>

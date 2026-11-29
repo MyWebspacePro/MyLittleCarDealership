@@ -16,6 +16,7 @@ import {
   INVOICE_STATUS_LABELS,
   INVOICE_STATUS_STYLES,
   PAYMENT_METHOD_LABELS,
+  formatPhone,
   PURCHASE_CHANNEL_LABELS,
   REMINDER_LEVEL_LABELS,
   SALUTATION_LABELS,
@@ -166,8 +167,8 @@ export default function Kundendetail() {
     );
   }
 
-  const phone = contact.phone ? `tel:${contact.phone.replace(/\s/g, "")}` : null;
-  const mobile = contact.mobile ? `tel:${contact.mobile.replace(/\s/g, "")}` : null;
+  const phone = contact.phone ? `tel:${formatPhone(contact.phone).replace(/\s/g, "")}` : null;
+  const mobile = contact.mobile ? `tel:${formatPhone(contact.mobile).replace(/\s/g, "")}` : null;
 
   return (
     <div className="space-y-6">
@@ -235,7 +236,7 @@ export default function Kundendetail() {
                   <span className="flex w-5 shrink-0 justify-center">
                     <Phone size={15} className="text-slate-400" />
                   </span>
-                  <a href={phone ?? "#"} className="text-slate-800 hover:underline">{contact.phone}</a>
+                  <a href={phone ?? "#"} className="text-slate-800 hover:underline">{formatPhone(contact.phone)}</a>
                 </p>
               ) : null}
               {contact.mobile ? (
@@ -243,9 +244,9 @@ export default function Kundendetail() {
                   <span className="flex w-5 shrink-0 justify-center">
                     <MessageCircle size={15} className="text-emerald-500" />
                   </span>
-                  <a href={mobile ?? "#"} className="text-slate-800 hover:underline">{contact.mobile}</a>
+                  <a href={mobile ?? "#"} className="text-slate-800 hover:underline">{formatPhone(contact.mobile)}</a>
                   {contact.whatsapp ? (
-                    <a href={whatsappLink(contact.mobile)} target="_blank" rel="noreferrer" className="text-xs text-emerald-600 hover:underline">
+                    <a href={whatsappLink(formatPhone(contact.mobile))} target="_blank" rel="noreferrer" className="text-xs text-emerald-600 hover:underline">
                       WhatsApp
                     </a>
                   ) : null}

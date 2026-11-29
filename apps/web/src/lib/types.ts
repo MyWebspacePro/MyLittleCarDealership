@@ -720,6 +720,21 @@ export interface Appointment {
 }
 
 /** Swiss Telefonnummer -> wa.me-Link (079… -> 4179…). */
+/** Telefonnummern immer als «+41 XX XXX XX XX» zeigen — egal wie sie erfasst
+ * wurden (+41 / 0041 / 0-Praefix, Punkte, Schraegstriche). Nicht-schweizerische
+ * Nummern und Sonderfaelle bleiben unveraendert. */
+export function formatPhone(raw: string | null | undefined): string {
+  if (!raw) return "";
+  const clean = raw.replace(/[^\d+]/g, "");
+  let d = clean;
+  if (d.startsWith("+41")) d = d.slice(3);
+  else if (d.startsWith("0041")) d = d.slice(4);
+  else if (d.startsWith("0")) d = `41${d.slice(1)}`;
+  else return raw.trim();
+  if (d.length !== 9) return raw.trim();
+  return `+41 ${d.slice(0, 2)} ${d.slice(2, 5)} ${d.slice(5, 7)} ${d.slice(7, 9)}`;
+}
+
 export function whatsappLink(phone: string): string {
   const digits = phone.replace(/\D/g, "");
   const intl = digits.startsWith("0") ? `41${digits.slice(1)}` : digits;

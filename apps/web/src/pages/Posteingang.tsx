@@ -23,7 +23,8 @@ import {
   EMAIL_STATUS_LABELS,
   EMAIL_STATUS_STYLES,
   type EmailLogInfo,
-} from "../lib/types";
+  formatPhone,
+ } from "../lib/types";
 import { Alert, Badge, BadgeGroup, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Select, Spinner } from "../components/ui";
 
 type FormState = {
@@ -459,7 +460,7 @@ export default function Posteingang() {
                     {lead.askingPrice != null ? ` · Wunsch ${chf(lead.askingPrice)}` : ""}
                   </p>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    {lead.sellerPhone ?? lead.sellerEmail ?? "ohne Kontaktdaten"}
+                    {lead.sellerPhone ? formatPhone(lead.sellerPhone) : (lead.sellerEmail ?? "ohne Kontaktdaten")}
                     {lead.photoCount ? ` · ${lead.photoCount} Fotos` : ""}
                     {lead.documentCount ? ` · ${lead.documentCount} Beleg(e)` : ""}
                     {lead.vehicle ? " · übernommen" : ""}
@@ -595,7 +596,7 @@ export default function Posteingang() {
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Telefon</p>
                 {detailOpen.sellerPhone ? (
                   <p className="text-slate-800">
-                    <a href={`tel:${detailOpen.sellerPhone.replace(/\s/g, "")}`} className="hover:underline">{detailOpen.sellerPhone}</a>
+                    <a href={`tel:${formatPhone(detailOpen.sellerPhone).replace(/\s/g, "")}`} className="hover:underline">{formatPhone(detailOpen.sellerPhone)}</a>
                   </p>
                 ) : (
                   <p className="text-slate-800">–</p>
