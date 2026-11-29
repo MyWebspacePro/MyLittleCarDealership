@@ -262,9 +262,14 @@ async function main() {
     if (!existingInvoice) {
       const year = new Date().getFullYear();
       const setting = await prisma.setting.findUnique({ where: { id: 1 } });
-      const invoiceCounter = (setting?.invoiceCounter ?? 1) + 1;
+      // Kollisionssicher: Zähler weiterlaufen lassen, bis die Nummer frei ist
+      // (lokal können alte Test-Rechnungen liegen, die der Zähler nicht kennt).
+      let invoiceCounter = setting?.invoiceCounter ?? 1;
+      while (await prisma.invoice.findUnique({ where: { number: formatInvoiceNumber(year, invoiceCounter) } })) {
+        invoiceCounter += 1;
+      }
       const qrrCounter = (setting?.qrrCounter ?? 1) + 1;
-      await prisma.setting.update({ where: { id: 1 }, data: { invoiceCounter, qrrCounter } });
+      await prisma.setting.update({ where: { id: 1 }, data: { invoiceCounter: invoiceCounter + 1, qrrCounter } });
       const qrIban = setting?.qrIban ?? "";
       const qrReference = qrIban ? buildQrReference(qrIban, qrrCounter - 1) : null;
       const totalAmount = 22400 + 690;
@@ -272,7 +277,7 @@ async function main() {
       const issuedAt = new Date(Date.now() - 10 * 86_400_000);
       await prisma.invoice.create({
         data: {
-          number: formatInvoiceNumber(year, invoiceCounter - 1),
+          number: formatInvoiceNumber(year, invoiceCounter),
           saleDealId: golfSale.id,
           subject: "Occasion VW Golf",
           status: "TEILZAHLUNG",
