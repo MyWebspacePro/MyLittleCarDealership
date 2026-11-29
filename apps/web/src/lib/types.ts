@@ -729,7 +729,7 @@ export function formatPhone(raw: string | null | undefined): string {
   let d = clean;
   if (d.startsWith("+41")) d = d.slice(3);
   else if (d.startsWith("0041")) d = d.slice(4);
-  else if (d.startsWith("0")) d = `41${d.slice(1)}`;
+  else if (d.startsWith("0")) d = d.slice(1);
   else return raw.trim();
   if (d.length !== 9) return raw.trim();
   return `+41 ${d.slice(0, 2)} ${d.slice(2, 5)} ${d.slice(5, 7)} ${d.slice(7, 9)}`;
