@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowLeftSquare, ArrowRightSquare, Mail, MessageCircle, Pencil, Phone, Plus, Trash2 } from "lucide-react";
-import { api, apiDownload } from "../lib/api";
+import { api, apiBlob } from "../lib/api";
 import {
   chf,
   formatDate,
@@ -51,6 +51,7 @@ export default function Kundendetail() {
   const [entryForm, setEntryForm] = useState<EntryForm>(emptyEntry);
   const [contactModalOpen, setContactModalOpen] = useState(false);
   const [contactError, setContactError] = useState<string | null>(null);
+  const [invoiceView, setInvoiceView] = useState<{ name: string; url: string } | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
 
   const { data: contact, isLoading } = useQuery({
@@ -142,12 +143,19 @@ export default function Kundendetail() {
     saveEntryMutation.mutate();
   }
 
-  function invoiceOpen(invoice: CustomerInvoiceInfo): number | null {
-    if (invoice.isCredit || invoice.totalAmount == null) return null;
-    const paid = (contact?.payments ?? [])
-      .filter((p) => p.saleId === invoice.saleId && p.direction === "EINGANG")
-      .reduce((sum, p) => sum + p.amount, 0);
-    return Math.max(0, invoice.totalAmount - paid);
+  /** Zahlungen (EINGANG) zu einer Rechnung — Rechnungen hängen am selben Verkaufsvorgang. */
+  function paymentsOf(invoice: CustomerInvoiceInfo) {
+    return (contact?.payments ?? []).filter((p) => p.saleId === invoice.saleId && p.direction === "EINGANG");
+  }
+
+  /** Klick auf die Rechnung: die komplette Rechnung als PDF in der App öffnen. */
+  async function openInvoicePdf(invoice: CustomerInvoiceInfo) {
+    try {
+      const blob = await apiBlob(`/invoices/${invoice.id}/pdf`);
+      setInvoiceView({ name: `${invoice.isCredit ? "Gutschrift" : "Rechnung"}-${invoice.number}.pdf`, url: URL.createObjectURL(blob) });
+    } catch (err) {
+      setPageError(err instanceof Error ? err.message : "PDF konnte nicht geladen werden");
+    }
   }
 
   if (isLoading || !contact) {
@@ -292,53 +300,54 @@ export default function Kundendetail() {
 
         {/* Rechnungshistorie */}
         <Card>
-          <CardHeader title="Rechnungen & Zahlungen" description="Historie über alle Verkaufsvorgänge." />
-          <div className="mt-2 space-y-2 px-5 pb-5 text-sm">
+          <CardHeader title="Rechnungen & Zahlungen" description="Klick auf eine Rechnung öffnet sie als PDF." />
+          <div className="mt-2 space-y-3 px-5 pb-5 text-sm">
             {contact.invoices.length === 0 ? (
               <p className="text-slate-400">Noch keine Rechnungen.</p>
             ) : (
               contact.invoices.map((invoice) => {
-                const open = invoiceOpen(invoice);
+                const payments = paymentsOf(invoice);
+                const paid = payments.reduce((sum, p) => sum + p.amount, 0);
+                const open = invoice.isCredit || invoice.totalAmount == null ? null : Math.max(0, invoice.totalAmount - paid);
                 return (
-                  <div key={invoice.id} className="rounded-lg border border-slate-100 px-3 py-2">
-                    <div className="flex items-center justify-between gap-2">
+                  <div key={invoice.id} className="rounded-lg border border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => openInvoicePdf(invoice)}
+                      title="Rechnung als PDF öffnen"
+                      className="flex w-full items-center justify-between gap-2 px-3 pt-2 text-left"
+                    >
                       <span className="font-medium text-slate-800">
                         {invoice.isCredit ? "Gutschrift" : "Rechnung"} {invoice.number}
                       </span>
                       <Badge className={`${INVOICE_STATUS_STYLES[invoice.status]} ring-slate-200`}>{INVOICE_STATUS_LABELS[invoice.status]}</Badge>
-                    </div>
-                    <p className="text-xs text-slate-500">
-                      {invoice.vehicle ? `${invoice.vehicle.make} ${invoice.vehicle.model} · ` : ""}
-                      {formatDate(invoice.issuedAt)} · {chf(invoice.totalAmount)}
-                      {invoice.reminderLevel ? ` · Mahnstufe ${REMINDER_LEVEL_LABELS[invoice.reminderLevel]}` : ""}
-                    </p>
-                    {!invoice.isCredit && open != null && open > 0 ? (
-                      <p className="text-xs font-semibold text-amber-700">Offen: {chf(open)}</p>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() => apiDownload(`/invoices/${invoice.id}/pdf`, `${invoice.number}.pdf`)}
-                      className="mt-1 text-xs text-slate-500 hover:text-slate-800 hover:underline"
-                    >
-                      PDF herunterladen
                     </button>
+                    <p className="px-3 text-xs text-slate-500">
+                      {formatDate(invoice.issuedAt)} gestellt · Total {chf(invoice.totalAmount)}
+                    </p>
+                    {payments.length ? (
+                      <div className="mt-1.5 space-y-0.5 px-3">
+                        {payments.map((p) => (
+                          <p key={p.id} className="flex items-center gap-2 pl-7 text-xs text-slate-600">
+                            <span className="shrink-0">·</span>
+                            {formatDate(p.paidAt)}: + {chf(p.amount)} ({PAYMENT_METHOD_LABELS[p.method ?? ""] ?? p.method})
+                          </p>
+                        ))}
+                      </div>
+                    ) : null}
+                    <p className={`px-3 pb-2 pt-1 text-xs font-semibold ${open != null && open > 0 ? "text-amber-700" : "text-emerald-600"}`}>
+                      {!invoice.isCredit && open != null
+                        ? open > 0
+                          ? `Offen: ${chf(open)}`
+                          : "Voll bezahlt"
+                        : invoice.reminderLevel
+                          ? `Mahnstufe ${REMINDER_LEVEL_LABELS[invoice.reminderLevel]}`
+                          : ""}
+                    </p>
                   </div>
                 );
               })
             )}
-            {contact.payments.filter((p) => p.direction === "EINGANG").length ? (
-              <div className="border-t border-slate-100 pt-2">
-                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Zahlungen</p>
-                {contact.payments
-                  .filter((p) => p.direction === "EINGANG")
-                  .map((p) => (
-                    <p key={p.id} className="text-xs text-slate-600">
-                      {formatDate(p.paidAt)} · + {chf(p.amount)} · {PAYMENT_METHOD_LABELS[p.method ?? ""] ?? p.method}
-                      {p.vehicle ? ` (${p.vehicle.make} ${p.vehicle.model})` : ""}
-                    </p>
-                  ))}
-              </div>
-            ) : null}
           </div>
         </Card>
       </div>
@@ -479,6 +488,14 @@ export default function Kundendetail() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Rechnungs-PDF in der App ansehen */}
+      <Modal open={invoiceView != null} wide title={invoiceView?.name ?? "Rechnung"} onClose={() => {
+        if (invoiceView) URL.revokeObjectURL(invoiceView.url);
+        setInvoiceView(null);
+      }}>
+        {invoiceView ? <iframe src={invoiceView.url} className="h-[70vh] w-full rounded-lg border border-slate-200" title={invoiceView.name} /> : null}
       </Modal>
 
       {/* Kontaktdaten bearbeiten */}
