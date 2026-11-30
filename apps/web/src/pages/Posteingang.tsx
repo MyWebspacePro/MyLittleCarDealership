@@ -1,4 +1,3 @@
-import { BODY_STYLE_LABELS } from "../lib/types";
 import { VehicleSelect } from "../components/VehicleSelect";
 import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
@@ -9,6 +8,8 @@ import { api, apiDownload } from "../lib/api";
 import {
   chf,
   formatDate,
+  vehicleModelName,
+  BODY_STYLE_LABELS,
   LEAD_FILE_KIND_LABELS,
   LEAD_STATUSES,
   LEAD_STATUS_LABELS,
@@ -22,6 +23,7 @@ import {
   type LeadListItem,
   type LeadStatus,
   type PurchaseChannel,
+  type PurchaseLead,
   EMAIL_STATUS_LABELS,
   EMAIL_STATUS_STYLES,
   type EmailLogInfo,
@@ -36,7 +38,9 @@ type FormState = {
   sellerEmail: string;
   make: string;
   model: string;
-  variant: string;
+  trimLevel: string;
+  bodyStyle: string;
+  doorCount: string;
   mileageKm: string;
   year: string;
   askingPrice: string;
@@ -50,7 +54,9 @@ const emptyForm: FormState = {
   sellerEmail: "",
   make: "",
   model: "",
-  variant: "",
+  trimLevel: "",
+  bodyStyle: "",
+  doorCount: "",
   mileageKm: "",
   year: "",
   askingPrice: "",
@@ -60,7 +66,9 @@ const emptyForm: FormState = {
 type ConvertForm = {
   make: string;
   model: string;
-  variant: string;
+  trimLevel: string;
+  bodyStyle: string;
+  doorCount: string;
   chassisNumber: string;
   firstRegistration: string;
   mileageKm: string;
@@ -72,6 +80,16 @@ type ConvertForm = {
   contactCompanyName: string;
   contactType: "PRIVAT" | "FIRMA";
 };
+
+function leadVehicleDescription(lead: PurchaseLead): string {
+  const identity = [lead.make, vehicleModelName(lead.model, lead.variant)].filter(Boolean).join(" ");
+  return [
+    identity || "Fahrzeug noch offen",
+    lead.trimLevel,
+    lead.bodyStyle ? BODY_STYLE_LABELS[lead.bodyStyle] : null,
+    lead.doorCount ? `${lead.doorCount} Türen` : null,
+  ].filter(Boolean).join(" · ");
+}
 
 export default function Posteingang() {
   const navigate = useNavigate();
@@ -235,8 +253,10 @@ export default function Posteingang() {
     if (nameParts.length > 1) lastNameParts.unshift(nameParts.pop()!);
     setConvertForm({
       make: lead.make ?? "",
-      model: lead.model ?? "",
-      variant: lead.variant ?? "",
+      model: vehicleModelName(lead.model, lead.variant),
+      trimLevel: lead.trimLevel ?? "",
+      bodyStyle: lead.bodyStyle ?? "",
+      doorCount: lead.doorCount?.toString() ?? "",
       chassisNumber: "",
       // Nur den Jahrgang als Datum zu erfinden wäre falsch — lieber leer lassen.
       firstRegistration: "",
@@ -273,7 +293,10 @@ export default function Posteingang() {
         vehicle: {
           make: convertForm.make,
           model: convertForm.model,
-          variant: convertForm.variant,
+          variant: null,
+          trimLevel: convertForm.trimLevel,
+          bodyStyle: convertForm.bodyStyle,
+          doorCount: convertForm.doorCount,
           chassisNumber: convertForm.chassisNumber,
           firstRegistration: convertForm.firstRegistration || null,
           mileageKm: convertForm.mileageKm || null,
@@ -485,9 +508,7 @@ export default function Posteingang() {
                   </div>
                   <p className="mt-1.5 font-semibold text-slate-900">{lead.sellerName ?? "Unbekannter Verkäufer"}</p>
                   <p className="text-sm text-slate-600">
-                    {[lead.make, lead.model, lead.variant].filter(Boolean).join(" ") || "Fahrzeug noch offen"}
-                    {lead.bodyStyle ? ` · ${BODY_STYLE_LABELS[lead.bodyStyle]}` : ""}
-                    {lead.doorCount ? ` · ${lead.doorCount} Türen` : ""}
+                    {leadVehicleDescription(lead)}
                     {lead.mileageKm ? ` · ${lead.mileageKm.toLocaleString("de-CH")} km` : ""}
                     {lead.year ? ` · EZ ${lead.year}` : ""}
                     {lead.askingPrice != null ? ` · Wunsch ${chf(lead.askingPrice)}` : ""}
@@ -573,13 +594,21 @@ export default function Posteingang() {
               <VehicleSelect field="make" value={form.make} onChange={(e) => setForm({ ...form, make: e.target.value })} />
             </Field>
             <Field label="Modell">
-              <Input value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
+              <Input value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} placeholder="Golf 1.5 eTSI Life" maxLength={240} />
             </Field>
           </div>
-          <div className="grid grid-cols-4 gap-3">
-            <Field label="Typ">
-              <Input value={form.variant} onChange={(e) => setForm({ ...form, variant: e.target.value })} />
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <Field label="Ausstattungslinie">
+              <Input value={form.trimLevel} onChange={(e) => setForm({ ...form, trimLevel: e.target.value })} placeholder="Comfort" maxLength={120} />
             </Field>
+            <Field label="Karosserieform">
+              <VehicleSelect field="bodyStyle" value={form.bodyStyle} onChange={(e) => setForm({ ...form, bodyStyle: e.target.value })} />
+            </Field>
+            <Field label="Anzahl Türen">
+              <VehicleSelect field="doorCount" value={form.doorCount} onChange={(e) => setForm({ ...form, doorCount: e.target.value })} />
+            </Field>
+          </div>
+          <div className="grid grid-cols-3 gap-3">
             <Field label="km">
               <Input type="number" min={0} value={form.mileageKm} onChange={(e) => setForm({ ...form, mileageKm: e.target.value })} />
             </Field>
@@ -619,6 +648,7 @@ export default function Posteingang() {
       >
         {detailOpen ? (
           <div className="space-y-4">
+            <p className="text-sm text-slate-800">{leadVehicleDescription(detailOpen)}</p>
             {detailOpen.message ? (
               <div className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700">
                 <p className="whitespace-pre-line">{detailOpen.message}</p>
@@ -778,26 +808,34 @@ export default function Posteingang() {
                 <VehicleSelect field="make" value={convertForm.make} onChange={(e) => setConvertForm({ ...convertForm, make: e.target.value })} required />
               </Field>
               <Field label="Modell *">
-                <Input value={convertForm.model} onChange={(e) => setConvertForm({ ...convertForm, model: e.target.value })} required />
+                <Input value={convertForm.model} onChange={(e) => setConvertForm({ ...convertForm, model: e.target.value })} maxLength={240} required />
+              </Field>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <Field label="Ausstattungslinie">
+                <Input value={convertForm.trimLevel} onChange={(e) => setConvertForm({ ...convertForm, trimLevel: e.target.value })} placeholder="Comfort" maxLength={120} />
+              </Field>
+              <Field label="Karosserieform">
+                <VehicleSelect field="bodyStyle" value={convertForm.bodyStyle} onChange={(e) => setConvertForm({ ...convertForm, bodyStyle: e.target.value })} />
+              </Field>
+              <Field label="Anzahl Türen">
+                <VehicleSelect field="doorCount" value={convertForm.doorCount} onChange={(e) => setConvertForm({ ...convertForm, doorCount: e.target.value })} />
               </Field>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Typ">
-                <Input value={convertForm.variant} onChange={(e) => setConvertForm({ ...convertForm, variant: e.target.value })} />
-              </Field>
               <Field label="Stammnummer / CHID">
                 <Input value={convertForm.chassisNumber} onChange={(e) => setConvertForm({ ...convertForm, chassisNumber: e.target.value })} />
               </Field>
+              <Field label="Verkaufspreis">
+                <Input type="number" min={0} step={0.01} value={convertForm.targetSalePrice} onChange={(e) => setConvertForm({ ...convertForm, targetSalePrice: e.target.value })} />
+              </Field>
             </div>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 gap-3">
               <Field label="Erste Inverkehrtsetzung">
                 <Input type="date" value={convertForm.firstRegistration} onChange={(e) => setConvertForm({ ...convertForm, firstRegistration: e.target.value })} />
               </Field>
               <Field label="km">
                 <Input type="number" min={0} value={convertForm.mileageKm} onChange={(e) => setConvertForm({ ...convertForm, mileageKm: e.target.value })} />
-              </Field>
-              <Field label="Zielverkaufspreis">
-                <Input type="number" min={0} step={100} value={convertForm.targetSalePrice} onChange={(e) => setConvertForm({ ...convertForm, targetSalePrice: e.target.value })} />
               </Field>
             </div>
 

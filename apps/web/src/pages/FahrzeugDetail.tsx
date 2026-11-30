@@ -37,6 +37,7 @@ import {
   formatDate,
   formatDateTime,
   toLocalDateTimeInput,
+  vehicleModelName,
   whatsappLink,
   APPOINTMENT_STATUS_LABELS,
   APPOINTMENT_STATUS_STYLES,
@@ -111,14 +112,15 @@ const TABS: { key: Tab; label: string }[] = [
 type EditForm = {
   make: string;
   model: string;
-  variant: string;
+  trimLevel: string;
+  bodyStyle: string;
+  doorCount: string;
   chassisNumber: string;
   firstRegistration: string;
   mileageKm: string;
   fuel: string;
   transmission: string;
   color: string;
-  plates: string;
   mfkUntil: string;
   hasServiceBook: boolean;
   targetSalePrice: string;
@@ -142,15 +144,16 @@ type PurchaseForm = {
 function toEditForm(v: VehicleDetail): EditForm {
   return {
     make: v.make,
-    model: v.model,
-    variant: v.variant ?? "",
+    model: vehicleModelName(v.model, v.variant),
+    trimLevel: v.trimLevel ?? "",
+    bodyStyle: v.bodyStyle ?? "",
+    doorCount: v.doorCount?.toString() ?? "",
     chassisNumber: v.chassisNumber ?? "",
     firstRegistration: v.firstRegistration ? v.firstRegistration.slice(0, 10) : "",
     mileageKm: v.mileageKm?.toString() ?? "",
     fuel: v.fuel ?? "",
     transmission: v.transmission ?? "",
     color: v.color ?? "",
-    plates: v.plates ?? "",
     mfkUntil: v.mfkUntil ? v.mfkUntil.slice(0, 10) : "",
     hasServiceBook: v.hasServiceBook,
     targetSalePrice: v.targetSalePrice?.toString() ?? "",
@@ -421,7 +424,8 @@ export default function FahrzeugDetail() {
   });
 
   const saveVehicleMutation = useMutation({
-    mutationFn: (body: EditForm) => api<VehicleDetail>(`/vehicles/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+    mutationFn: (body: Omit<EditForm, "model"> & { model?: string; variant?: null }) =>
+      api<VehicleDetail>(`/vehicles/${id}`, { method: "PUT", body: JSON.stringify(body) }),
     onSuccess: () => {
       setEditOpen(false);
       invalidate();
@@ -873,7 +877,8 @@ export default function FahrzeugDetail() {
   function copyListing() {
     if (!vehicle) return;
     const lines = [
-      `${vehicle.make} ${vehicle.model}${vehicle.variant ? ` ${vehicle.variant}` : ""}`,
+      `${vehicle.make} ${vehicleModelName(vehicle.model, vehicle.variant)}`,
+      vehicle.trimLevel ? `Ausstattungslinie: ${vehicle.trimLevel}` : "",
       `Erste Inverkehrtsetzung: ${formatDate(vehicle.firstRegistration)} · ${vehicle.mileageKm?.toLocaleString("de-CH") ?? "?"} km`,
       [vehicle.fuel, vehicle.transmission, vehicle.color].filter(Boolean).join(" · "),
       vehicle.hasServiceBook ? "Scheckheft gepflegt" : "",
@@ -923,9 +928,11 @@ export default function FahrzeugDetail() {
 
   function submitEdit(event: FormEvent) {
     event.preventDefault();
-    if (!editForm) return;
+    if (!editForm || !vehicle) return;
     setPageError(null);
-    saveVehicleMutation.mutate(editForm);
+    const { model, ...fields } = editForm;
+    const modelChanged = model.trim() !== vehicleModelName(vehicle.model, vehicle.variant);
+    saveVehicleMutation.mutate(modelChanged ? { ...fields, model, variant: null } : fields);
   }
 
   function submitPurchase(event: FormEvent) {
@@ -953,8 +960,7 @@ export default function FahrzeugDetail() {
         <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-bold text-slate-900">
-              {vehicle.make} {vehicle.model}
-              {vehicle.variant ? <span className="font-medium text-slate-500"> · {vehicle.variant}</span> : null}
+              {vehicle.make} {vehicleModelName(vehicle.model, vehicle.variant)}
             </h1>
             <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
               {vehicle.plates ? <span>{vehicle.plates}</span> : null}
@@ -1221,8 +1227,12 @@ export default function FahrzeugDetail() {
                 <dd className="text-slate-800">{vehicle.color ?? "–"}</dd>
               </div>
               <div>
-                <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Zielverkaufspreis</dt>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Verkaufspreis</dt>
                 <dd className="text-slate-800">{chf(vehicle.targetSalePrice)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Ausstattungslinie</dt>
+                <dd className="text-slate-800">{vehicle.trimLevel ?? "–"}</dd>
               </div>
               <div>
                 <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Karosserieform</dt>
@@ -1290,7 +1300,7 @@ export default function FahrzeugDetail() {
                         variant="secondary"
                         onClick={() => setPurchaseForm({ ...purchaseForm!, estimatedSalePrice: String(priceCheck.suggestion) })}
                       >
-                        Als Zielverkaufspreis übernehmen
+                        Als Verkaufspreis übernehmen
                       </Button>
                     ) : null}
                     {priceCheck.comps.length ? (
@@ -1303,11 +1313,11 @@ export default function FahrzeugDetail() {
             <Card>
               <CardHeader
                 title="Kalkulation"
-                description="Zielverkaufspreis (AutoScout24-Vergleich) minus erwartete Kosten minus Zielgewinn = Ankaufs-Empfehlung."
+                description="Verkaufspreis (AutoScout24-Vergleich) minus erwartete Kosten minus Zielgewinn = Ankaufs-Empfehlung."
               />
               <div className="space-y-4 px-5 py-4">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <Field label="Zielverkaufspreis (CHF)" hint="Vergleichspreis ähnlicher Fahrzeuge">
+                  <Field label="Verkaufspreis" hint="Vergleichspreis ähnlicher Fahrzeuge">
                     <Input
                       type="number"
                       min={0}
@@ -1805,7 +1815,8 @@ export default function FahrzeugDetail() {
             <div className="space-y-4 px-5 py-4">
               <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
                 {[
-                  ["Titel", `${vehicle.make} ${vehicle.model}${vehicle.variant ? ` ${vehicle.variant}` : ""}`],
+                  ["Titel", `${vehicle.make} ${vehicleModelName(vehicle.model, vehicle.variant)}`],
+                  ["Ausstattungslinie", vehicle.trimLevel ?? "–"],
                   ["Erste Inverkehrtsetzung", formatDate(vehicle.firstRegistration)],
                   ["Kilometer", vehicle.mileageKm?.toLocaleString("de-CH") ?? "–"],
                   ["Treibstoff / Getriebe", [vehicle.fuel, vehicle.transmission].filter(Boolean).join(" / ") || "–"],
@@ -1907,7 +1918,7 @@ export default function FahrzeugDetail() {
               }
             />
             <div className="flex flex-wrap items-end gap-3 px-5 py-4">
-              <Field label="Preis auf der Tafel" hint="Leer = Zielverkaufspreis">
+              <Field label="Preis auf der Tafel" hint="Leer = Verkaufspreis">
                 <Input type="number" min={0} step={100} value={boardPrice} onChange={(e) => setBoardPrice(e.target.value)} className="w-44" />
               </Field>
               <p className="max-w-md pb-1 text-xs text-slate-500">
@@ -2396,12 +2407,20 @@ export default function FahrzeugDetail() {
                 <VehicleSelect field="make" value={editForm.make} onChange={(e) => setEditForm({ ...editForm, make: e.target.value })} required />
               </Field>
               <Field label="Modell *">
-                <Input value={editForm.model} onChange={(e) => setEditForm({ ...editForm, model: e.target.value })} required />
+                <Input value={editForm.model} onChange={(e) => setEditForm({ ...editForm, model: e.target.value })} maxLength={240} required />
               </Field>
             </div>
-            <Field label="Typ / Bezeichnung">
-              <Input value={editForm.variant} onChange={(e) => setEditForm({ ...editForm, variant: e.target.value })} />
-            </Field>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <Field label="Ausstattungslinie">
+                <Input value={editForm.trimLevel} onChange={(e) => setEditForm({ ...editForm, trimLevel: e.target.value })} placeholder="Comfort" maxLength={120} />
+              </Field>
+              <Field label="Karosserieform">
+                <VehicleSelect field="bodyStyle" value={editForm.bodyStyle} onChange={(e) => setEditForm({ ...editForm, bodyStyle: e.target.value })} />
+              </Field>
+              <Field label="Anzahl Türen">
+                <VehicleSelect field="doorCount" value={editForm.doorCount} onChange={(e) => setEditForm({ ...editForm, doorCount: e.target.value })} />
+              </Field>
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Stammnummer / CHID">
                 <Input value={editForm.chassisNumber} onChange={(e) => setEditForm({ ...editForm, chassisNumber: e.target.value })} />
@@ -2421,18 +2440,15 @@ export default function FahrzeugDetail() {
                 <VehicleSelect field="transmission" value={editForm.transmission} onChange={(e) => setEditForm({ ...editForm, transmission: e.target.value })} />
               </Field>
             </div>
-            <div className="grid grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               <Field label="Farbe">
                 <VehicleSelect field="color" value={editForm.color} onChange={(e) => setEditForm({ ...editForm, color: e.target.value })} />
-              </Field>
-              <Field label="Kennzeichen">
-                <Input value={editForm.plates} onChange={(e) => setEditForm({ ...editForm, plates: e.target.value })} />
               </Field>
               <Field label="MFK bis">
                 <Input type="date" value={editForm.mfkUntil} onChange={(e) => setEditForm({ ...editForm, mfkUntil: e.target.value })} />
               </Field>
-              <Field label="Zielpreis (CHF)">
-                <Input type="number" min={0} step={100} value={editForm.targetSalePrice} onChange={(e) => setEditForm({ ...editForm, targetSalePrice: e.target.value })} />
+              <Field label="Verkaufspreis">
+                <Input type="number" min={0} step={0.01} value={editForm.targetSalePrice} onChange={(e) => setEditForm({ ...editForm, targetSalePrice: e.target.value })} />
               </Field>
             </div>
             <Field label="AutoScout24-Link" hint="Inserat-URL — Basis für QR-Code und Tafel">

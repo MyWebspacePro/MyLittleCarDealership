@@ -19,6 +19,7 @@ import { ApiError, api, apiDownload } from "../lib/api";
 import {
   EQUIPMENT_CATALOG,
   SELLABILITY_LABELS,
+  vehicleModelName,
   type AusweisExtract,
   type GeneratedDocumentInfo,
   type PurchasePaymentMethod,
@@ -73,7 +74,9 @@ export default function SchnellAnlage() {
 
   const [make, setMake] = useState("");
   const [model, setModel] = useState("");
-  const [variant, setVariant] = useState("");
+  const [trimLevel, setTrimLevel] = useState("");
+  const [bodyStyle, setBodyStyle] = useState("");
+  const [doorCount, setDoorCount] = useState("");
   const [mileageKm, setMileageKm] = useState("");
   const [firstRegistration, setFirstRegistration] = useState("");
   const [color, setColor] = useState("");
@@ -130,8 +133,7 @@ export default function SchnellAnlage() {
     if (e.chassisNumber) setChassisNumber(e.chassisNumber);
     if (e.halter) setHalter(e.halter);
     if (e.make) setMake(e.make);
-    if (e.model) setModel(e.model);
-    if (e.variant) setVariant(e.variant);
+    if (e.model || e.variant) setModel((previous) => vehicleModelName(e.model || previous, e.variant));
     if (e.firstRegistration && /^\d{4}(?:-\d{2}-\d{2})?$/.test(e.firstRegistration)) {
       setFirstRegistration(e.firstRegistration.length === 4 ? `${e.firstRegistration}-01-01` : e.firstRegistration);
     }
@@ -182,7 +184,9 @@ export default function SchnellAnlage() {
     const body = {
       make: make.trim(),
       model: model.trim(),
-      variant: variant.trim() || null,
+      trimLevel,
+      bodyStyle,
+      doorCount,
       chassisNumber: chassisNumber.trim() || null,
       firstRegistration: firstRegistration || null,
       mileageKm: mileageKm ? Number(mileageKm) : null,
@@ -473,10 +477,7 @@ export default function SchnellAnlage() {
               <VehicleSelect field="make" value={make} onChange={(e) => setMake(e.target.value)} />
             </Field>
             <Field label="Modell *">
-              <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Golf" />
-            </Field>
-            <Field label="Typ / Ausführung">
-              <Input value={variant} onChange={(e) => setVariant(e.target.value)} placeholder="1.5 eTSI Life" />
+              <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Golf 1.5 eTSI Life" maxLength={240} />
             </Field>
             <Field label="Kilometerstand">
               <Input type="number" min={0} value={mileageKm} onChange={(e) => setMileageKm(e.target.value)} placeholder="45300" />
@@ -486,6 +487,18 @@ export default function SchnellAnlage() {
             </Field>
             <Field label="Stammnummer (CHID)">
               <Input value={chassisNumber} onChange={(e) => setChassisNumber(e.target.value)} placeholder="WVGZZZ…" />
+            </Field>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <Field label="Ausstattungslinie">
+              <Input value={trimLevel} onChange={(e) => setTrimLevel(e.target.value)} placeholder="Comfort" maxLength={120} />
+            </Field>
+            <Field label="Karosserieform">
+              <VehicleSelect field="bodyStyle" value={bodyStyle} onChange={(e) => setBodyStyle(e.target.value)} />
+            </Field>
+            <Field label="Anzahl Türen">
+              <VehicleSelect field="doorCount" value={doorCount} onChange={(e) => setDoorCount(e.target.value)} />
             </Field>
           </div>
 

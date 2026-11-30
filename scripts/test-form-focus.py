@@ -30,6 +30,18 @@ def save(page, button, route):
     return result.value.json()
 
 
+def enter_specs(form, trim, body, doors):
+    form.get_by_label("Ausstattungslinie", exact=True).fill(trim)
+    form.get_by_label("Karosserieform", exact=True).select_option(label=body)
+    form.get_by_label("Anzahl Türen", exact=True).select_option(label=doors)
+
+
+def see_specs(page, trim, body, doors):
+    for label, value in (("Ausstattungslinie", trim), ("Karosserieform", body), ("Anzahl Türen", doors)):
+        field = page.locator("dt").filter(has_text=label).locator("xpath=../dd")
+        expect(field).to_have_text(value)
+
+
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch()
     page = browser.new_page()
@@ -51,16 +63,55 @@ with sync_playwright() as playwright:
     expect(page.get_by_text(f"{manual}, {imported}", exact=True)).to_be_visible()
     page.goto(base + "/ankauf")
     page.get_by_label("Marke *", exact=True).select_option(label=imported)
-    page.get_by_label("Karosserieform", exact=True).select_option(label="Coupé")
-    page.get_by_label("Anzahl Türen", exact=True).select_option(label="2")
+    enter_specs(page, "Sport", "Coupé", "2")
     page.get_by_label("Ihr Name *", exact=True).fill("QA Ankauf " + suffix)
     page.get_by_label("Telefon *", exact=True).fill("079 555 00 01")
     page.get_by_label("Modell *", exact=True).fill("Testmodell")
     page.get_by_role("checkbox").check()
     save(page, page.get_by_role("button", name="Anfrage senden"), "/api/public/leads")
     expect(page.get_by_role("heading", name="Danke, Anfrage eingegangen!")).to_be_visible()
+    page.goto(base + "/posteingang")
+    lead = page.get_by_role("button", name=f"QA Ankauf {suffix}")
+    expect(lead).to_contain_text(f"{imported} Testmodell · Sport · Coupé · 2 Türen")
+    lead.locator("xpath=..").get_by_role("button", name="Übernehmen", exact=True).click()
+    conversion = page.get_by_role("dialog", name="Anfrage übernehmen")
+    expect(conversion.get_by_label("Ausstattungslinie", exact=True)).to_have_value("Sport")
+    expect(conversion.get_by_label("Karosserieform", exact=True)).to_have_value("COUPE")
+    expect(conversion.get_by_label("Anzahl Türen", exact=True)).to_have_value("2")
+    conversion.get_by_label("Verkaufspreis", exact=True).fill("12490.50")
+    conversion.get_by_role("button", name="Fahrzeug anlegen").click()
+    expect(page.get_by_role("heading", name=f"{imported} Testmodell", exact=True)).to_be_visible()
+    see_specs(page, "Sport", "Coupé", "2")
+    print("Öffentliche Anfrage erfasst und mit Fahrzeugmerkmalen aus dem Posteingang übernommen.")
+
+    page.goto(base + "/posteingang")
+    page.get_by_role("button", name="Anfrage erfassen", exact=True).first.click()
+    internal_lead = page.get_by_role("dialog", name="Ankaufsanfrage erfassen")
+    seller = f"QA Telefon {suffix}"
+    internal_lead.get_by_label("Name Verkäufer/in", exact=True).fill(seller)
+    internal_lead.get_by_label("Marke", exact=True).select_option(label=manual)
+    internal_lead.get_by_label("Modell", exact=True).fill("Octavia 2.0 TDI")
+    enter_specs(internal_lead, "Ambition", "Kombi", "5")
+    internal_lead.get_by_role("button", name="Speichern", exact=True).click()
+    expect(page.get_by_role("button", name=seller)).to_contain_text(f"{manual} Octavia 2.0 TDI · Ambition · Kombi · 5 Türen")
+    print("Interne Ankaufsanfrage gespeichert und im Posteingang geprüft.")
+
     page.goto(base + "/schnell")
     page.get_by_label("Marke *", exact=True).select_option(label=manual)
+    quick_model = f"Golf 1.5 eTSI Life {suffix}"
+    page.get_by_label("Modell *", exact=True).fill(quick_model)
+    enter_specs(page, "Comfort", "Schrägheck", "5")
+    page.get_by_role("button", name="Anlegen & weiter", exact=True).click()
+    page.get_by_role("button", name="Weiter", exact=True).click()
+    page.get_by_label("Treibstoff", exact=True).select_option(label="Benzin")
+    page.get_by_role("button", name="Weiter", exact=True).click()
+    expect(page.get_by_text("Ankauf abschliessen", exact=True)).to_be_visible()
+    page.goto(base + "/fahrzeuge")
+    page.get_by_placeholder("Marke, Modell, Ausstattungslinie …").fill("Comfort")
+    page.get_by_role("link", name=f"{manual} {quick_model}", exact=True).click()
+    see_specs(page, "Comfort", "Schrägheck", "5")
+    print("Schnell-Anlage gespeichert und über die Ausstattungslinie im Bestand gefunden.")
+
     page.goto(base + "/fahrzeuge")
 
     trigger = page.get_by_role("button", name="Neues Fahrzeug", exact=True).first
@@ -75,7 +126,8 @@ with sync_playwright() as playwright:
     page.keyboard.press("Tab")
     expect(dialog.get_by_label("Modell *", exact=True)).to_be_focused()
     type_text(dialog.get_by_label("Modell *", exact=True), model)
-    type_text(dialog.get_by_label("Zielverkaufspreis (CHF)", exact=True), "12300")
+    enter_specs(dialog, "Active", "Kombi", "5")
+    type_text(dialog.get_by_label("Verkaufspreis", exact=True), "12349.50")
     create = dialog.get_by_role("button", name="Anlegen", exact=True)
     create.focus()
     page.keyboard.press("Tab")
@@ -84,7 +136,9 @@ with sync_playwright() as playwright:
     expect(create).to_be_focused()
     vehicle = save(page, create, "/api/vehicles")
     assert (vehicle["make"], vehicle["fuel"], vehicle["transmission"], vehicle["color"]) == (imported, "Elektro", "Automat", "Blau")
+    assert vehicle["targetSalePrice"] == 12349.5
     expect(page.get_by_role("heading", name=f"{imported} {model}", exact=True)).to_be_visible()
+    see_specs(page, "Active", "Kombi", "5")
     page.set_viewport_size({"width": 960, "height": 600})
     page.get_by_role("button", name="Bearbeiten", exact=True).first.click()
     editing = page.get_by_role("dialog", name="Fahrzeugdaten bearbeiten")
@@ -94,10 +148,14 @@ with sync_playwright() as playwright:
     expect(editing.get_by_label("Farbe", exact=True)).to_have_value("Blau")
     editing.get_by_label("Marke *", exact=True).select_option(label=manual)
     editing.get_by_label("Farbe", exact=True).select_option(label="Grün")
+    enter_specs(editing, "Premium", "SUV / Geländewagen", "4")
+    expect(editing.get_by_label("Kennzeichen", exact=True)).to_have_count(0)
     editing.get_by_role("button", name="Speichern", exact=True).click()
     expect(editing).not_to_be_visible()
     expect(page.get_by_role("heading", name=f"{manual} {model}", exact=True)).to_be_visible()
     expect(page.get_by_text("Grün", exact=True)).to_be_visible()
+    page.reload()
+    see_specs(page, "Premium", "SUV / Geländewagen", "4")
     page.set_viewport_size({"width": 1280, "height": 720})
     print("Fahrzeug angelegt und im niedrigen Browserfenster per Klick bearbeitet und gespeichert.")
 

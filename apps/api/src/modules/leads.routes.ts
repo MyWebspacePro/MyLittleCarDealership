@@ -5,6 +5,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { audit } from "../lib/audit.js";
 import { authGuard } from "../plugins/auth.js";
+import { vehicleModelSchema, vehicleSpecsSchema } from "../lib/vehicle-fields.js";
 import {
   DOCS_DIR,
   LEADS_DOCS_DIR,
@@ -39,6 +40,7 @@ const nullablePrice = z.preprocess(
 );
 
 const leadCreateSchema = z.object({
+  ...vehicleSpecsSchema,
   channel: z.enum(PURCHASE_CHANNELS).default("WEBFORM"),
   sellerName: nullableText,
   sellerPhone: nullableText,
@@ -75,9 +77,10 @@ const convertSchema = z.object({
   contactId: z.preprocess((v) => (v === "" ? null : v), z.string().nullable().optional()),
   contact: contactInputSchema.optional(),
   vehicle: z.object({
+    ...vehicleSpecsSchema,
     make: z.string().min(1, "Marke fehlt").max(80),
-    model: z.string().min(1, "Modell fehlt").max(80),
-    variant: z.string().max(120).optional(),
+    model: vehicleModelSchema,
+    variant: z.string().max(120).nullable().optional(),
     chassisNumber: z.string().max(40).optional(),
     firstRegistration: z.preprocess((v) => (v === "" || v === null ? null : v), z.coerce.date().nullable().optional()),
     mileageKm: z.preprocess((v) => (v === "" || v === null ? null : v), z.coerce.number().int().min(0).nullable().optional()),
@@ -136,6 +139,9 @@ export async function leadRoutes(app: FastifyInstance): Promise<void> {
         make: body.make ?? null,
         model: body.model ?? null,
         variant: body.variant ?? null,
+        trimLevel: body.trimLevel ?? null,
+        bodyStyle: body.bodyStyle ?? null,
+        doorCount: body.doorCount ?? null,
         mileageKm: body.mileageKm ?? null,
         year: body.year ?? null,
         askingPrice: body.askingPrice ?? null,
@@ -156,7 +162,7 @@ export async function leadRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(400).send({ error: "Übernommene Anfragen können nicht zurückgesetzt werden" });
     }
     const data: Record<string, unknown> = {};
-    for (const f of ["sellerName", "sellerPhone", "sellerEmail", "make", "model", "variant", "message"] as const) {
+    for (const f of ["sellerName", "sellerPhone", "sellerEmail", "make", "model", "variant", "trimLevel", "bodyStyle", "doorCount", "message"] as const) {
       if (body[f] !== undefined) data[f] = body[f] ?? null;
     }
     if (body.mileageKm !== undefined) data.mileageKm = body.mileageKm ?? null;
@@ -300,9 +306,10 @@ export async function leadRoutes(app: FastifyInstance): Promise<void> {
           status: "ANGEFRAGT",
           make: body.vehicle.make.trim(),
           model: body.vehicle.model.trim(),
-          variant: body.vehicle.variant?.trim() || lead.variant,
-          bodyStyle: lead.bodyStyle,
-          doorCount: lead.doorCount,
+          variant: body.vehicle.variant === null ? null : body.vehicle.variant?.trim() || lead.variant,
+          trimLevel: body.vehicle.trimLevel === undefined ? lead.trimLevel : body.vehicle.trimLevel,
+          bodyStyle: body.vehicle.bodyStyle === undefined ? lead.bodyStyle : body.vehicle.bodyStyle,
+          doorCount: body.vehicle.doorCount === undefined ? lead.doorCount : body.vehicle.doorCount,
           chassisNumber: body.vehicle.chassisNumber?.trim() || null,
           firstRegistration: body.vehicle.firstRegistration ?? (lead.year ? new Date(lead.year, 0, 1) : null),
           mileageKm: body.vehicle.mileageKm ?? lead.mileageKm,

@@ -8,6 +8,7 @@ import { api } from "../lib/api";
 import {
   chf,
   formatDate,
+  vehicleModelName,
   VEHICLE_STATUSES,
   VEHICLE_STATUS_LABELS,
   VEHICLE_STATUS_STYLES,
@@ -19,14 +20,15 @@ import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal
 const emptyForm = {
   make: "",
   model: "",
-  variant: "",
+  trimLevel: "",
+  bodyStyle: "",
+  doorCount: "",
   chassisNumber: "",
   firstRegistration: "",
   mileageKm: "",
   fuel: "",
   transmission: "",
   color: "",
-  plates: "",
   targetSalePrice: "",
 };
 
@@ -68,9 +70,8 @@ export default function Fahrzeuge() {
     return (data ?? []).filter((v) => {
       if (statusFilter !== "ALLE" && v.status !== statusFilter) return false;
       if (!q) return true;
-      return [v.make, v.model, v.variant, v.chassisNumber, v.plates]
-        .filter(Boolean)
-        .some((f) => (f as string).toLowerCase().includes(q));
+      return [`${v.make} ${vehicleModelName(v.model, v.variant)}`, v.trimLevel, v.chassisNumber, v.plates]
+        .some((field) => field?.toLowerCase().includes(q));
     });
   }, [data, search, statusFilter]);
 
@@ -127,7 +128,7 @@ export default function Fahrzeuge() {
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Marke, Modell, Stammnummer, Kennzeichen …"
+                placeholder="Marke, Modell, Ausstattungslinie …"
                 className="w-64 pl-9"
               />
             </div>
@@ -156,7 +157,7 @@ export default function Fahrzeuge() {
                   <th className="px-3 py-3 font-semibold">Status</th>
                   <th className="px-3 py-3 font-semibold">EZ</th>
                   <th className="px-3 py-3 font-semibold">km</th>
-                  <th className="px-3 py-3 font-semibold">Zielpreis</th>
+                  <th className="px-3 py-3 font-semibold">Verkaufspreis</th>
                   <th className="px-3 py-3 font-semibold">Standtage</th>
                   <th className="px-3 py-3 font-semibold">Ankauf</th>
                   <th className="px-3 py-3" />
@@ -167,9 +168,9 @@ export default function Fahrzeuge() {
                   <tr key={v.id} className="hover:bg-slate-50/70">
                     <td className="px-5 py-3">
                       <Link to={`/fahrzeuge/${v.id}`} className="font-semibold text-slate-900 hover:underline">
-                        {v.make} {v.model}
+                        {v.make} {vehicleModelName(v.model, v.variant)}
                       </Link>
-                      {v.variant ? <p className="text-xs text-slate-500">{v.variant}</p> : null}
+                      {v.trimLevel ? <p className="text-xs text-slate-500">{v.trimLevel}</p> : null}
                       {v.plates ? <p className="text-[0.6875rem] text-slate-400">{v.plates}</p> : null}
                     </td>
                     <td className="px-3 py-3">
@@ -223,12 +224,20 @@ export default function Fahrzeuge() {
               <VehicleSelect field="make" value={form.make} onChange={(e) => setForm({ ...form, make: e.target.value })} required />
             </Field>
             <Field label="Modell *">
-              <Input value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} required />
+              <Input value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} placeholder="Golf 1.5 eTSI Life" maxLength={240} required />
             </Field>
           </div>
-          <Field label="Typ / Bezeichnung" hint="z. B. «1.5 eTSI Life DSG»">
-            <Input value={form.variant} onChange={(e) => setForm({ ...form, variant: e.target.value })} />
-          </Field>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <Field label="Ausstattungslinie">
+              <Input value={form.trimLevel} onChange={(e) => setForm({ ...form, trimLevel: e.target.value })} placeholder="Comfort" maxLength={120} />
+            </Field>
+            <Field label="Karosserieform">
+              <VehicleSelect field="bodyStyle" value={form.bodyStyle} onChange={(e) => setForm({ ...form, bodyStyle: e.target.value })} />
+            </Field>
+            <Field label="Anzahl Türen">
+              <VehicleSelect field="doorCount" value={form.doorCount} onChange={(e) => setForm({ ...form, doorCount: e.target.value })} />
+            </Field>
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Stammnummer / CHID">
               <Input value={form.chassisNumber} onChange={(e) => setForm({ ...form, chassisNumber: e.target.value })} />
@@ -248,18 +257,15 @@ export default function Fahrzeuge() {
               <VehicleSelect field="transmission" value={form.transmission} onChange={(e) => setForm({ ...form, transmission: e.target.value })} />
             </Field>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3">
             <Field label="Farbe">
               <VehicleSelect field="color" value={form.color} onChange={(e) => setForm({ ...form, color: e.target.value })} />
             </Field>
-            <Field label="Kennzeichen">
-              <Input value={form.plates} onChange={(e) => setForm({ ...form, plates: e.target.value })} />
-            </Field>
-            <Field label="Zielverkaufspreis (CHF)">
+            <Field label="Verkaufspreis">
               <Input
                 type="number"
                 min={0}
-                step={100}
+                step={0.01}
                 value={form.targetSalePrice}
                 onChange={(e) => setForm({ ...form, targetSalePrice: e.target.value })}
               />

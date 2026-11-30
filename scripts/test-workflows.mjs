@@ -93,7 +93,7 @@ assert.equal(company.qrIban,undefined);
 
 const publicLead = (photo) => {
   const form=new FormData();
-  for(const [k,v] of Object.entries({sellerName:'QA Verkäufer '+run,sellerPhone:'079 555 00 00',sellerEmail:run+'@example.test',make:'QA',model:'Öffentlich '+run,bodyStyle:'KOMBI',doorCount:'5',message:'Private Testnotiz '+run,consent:'true'})) form.append(k,v);
+  for(const [k,v] of Object.entries({sellerName:'QA Verkäufer '+run,sellerPhone:'079 555 00 00',sellerEmail:run+'@example.test',make:'QA',model:'Öffentlich '+run,trimLevel:'Active',bodyStyle:'KOMBI',doorCount:'5',message:'Private Testnotiz '+run,consent:'true'})) form.append(k,v);
   form.append('photos',photo,'fahrzeug.png');
   return form;
 };
@@ -111,6 +111,7 @@ assert.deepEqual(conversions.map((r)=>r.status).sort(),[201,409]);
 const {vehicleId:leadVehicle} = await conversions.find((r) => r.ok).json();
 let detail = await json('GET','/api/vehicles/'+leadVehicle,200,auth());
 assert.equal(detail.description,null);
+assert.equal(detail.trimLevel, "Active");
 assert.equal(detail.bodyStyle, "KOMBI");
 assert.equal(detail.doorCount, 5);
 const photo = detail.photos[0].filename;
@@ -125,8 +126,19 @@ await check('GET','/uploads/photos/'+photo,404);
 console.log('✓ Öffentliches Formular, Rollback, Lead-Übernahme und Fotosichtbarkeit');
 
 const buyer = await json('POST','/api/contacts',201,auth({type:'PRIVAT',firstName:'Anna',lastName:'Prüfung '+run,street:'Testgasse 3',zip:'8001',city:'Zürich',email:'buyer@example.test'}));
-const vehicle = await json('POST','/api/vehicles',201,auth({make:'+QA',model:'Test;Auto '+run,targetSalePrice:11000}));
+await check('POST','/api/vehicles',400,auth({make:'+QA',model:'Test',doorCount:7}));
+await check('POST','/api/vehicles',400,auth({make:'+QA',model:'Test',bodyStyle:'unbekannt'}));
+const vehicle = await json('POST','/api/vehicles',201,auth({
+  make:'+QA',model:'Test;Auto '+run,variant:'Alter Typ',plates:'SH 99999',
+  trimLevel:' Comfort '+run+' ',bodyStyle:'SUV',doorCount:5,targetSalePrice:11000,
+}));
 const vehiclePath = '/api/vehicles/' + vehicle.id;
+assert.equal(vehicle.trimLevel, 'Comfort '+run);
+const trimMatches = await json('GET','/api/vehicles?q='+encodeURIComponent(vehicle.trimLevel),200,auth());
+assert.equal(trimMatches[0].id,vehicle.id);
+const clearedSpecs = await json('PUT',vehiclePath,200,auth({bodyStyle:'',doorCount:''}));
+assert.deepEqual([clearedSpecs.bodyStyle,clearedSpecs.doorCount,clearedSpecs.variant,clearedSpecs.plates],[null,null,'Alter Typ','SH 99999']);
+await check('PUT',vehiclePath,200,auth({bodyStyle:'SUV',doorCount:5}));
 const deal = await json('POST',vehiclePath+'/purchase',201,auth({sellerId:buyer.id,purchasePrice:8000,estimatedSalePrice:11000,targetProfit:1000}));
 const purchased = await json('PUT','/api/purchases/'+deal.id,200,auth({status:'ABGESCHLOSSEN',valuationItems:[{kind:'SERVICE',description:'Kontrolle',amount:350}]}));
 assert.equal(purchased.recommendedPrice,9650);
@@ -213,6 +225,8 @@ const creditPdf = Buffer.from(await (await check('GET',`/api/invoices/${credit.i
 await saveArtifact('credit.pdf', creditPdf);
 const csv = await (await check('GET','/api/reports/buchhaltung.csv',200,auth())).text();
 assert.ok(csv.includes("'+QA;\"Test;Auto "+run+"\""));
+assert.ok(csv.includes('Ausstattungslinie;Karosserieform;AnzahlTueren'));
+assert.ok(csv.includes(';Comfort '+run+';SUV;5'));
 assert.ok((await json('GET','/api/reports',200,auth())).deckungsbeitrag.some(x=>x.vehicleId===vehicle.id));
 console.log('✓ Verkauf, QR-Rechnung, Zahlungen, Mahnung, Gutschrift, CSV und Cockpit');
 await saveArtifact('fixture.json', JSON.stringify({vehicleId:vehicle.id,leadVehicleId:leadVehicle, contactId:buyer.id}));

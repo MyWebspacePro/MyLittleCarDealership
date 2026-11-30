@@ -1159,7 +1159,7 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
 
     const lines: string[] = [
       // Excel-freundlich: Semikolon, Dezimalpunkt, BOM wird beim Senden gesetzt.
-      "CHID;Marke;Modell;Typ;Ankaufdatum;Ankaufspreis;Verkaeufer;AufbereitungSoll;AufbereitungIst;Verkaufsdatum;Verkaufspreis;Kaeufer;RechnungsNr;RechnungStatus;RechnungTotal;MWST;Deckungsbeitrag;ZahlungenEingang",
+      "CHID;Marke;Modell;Typ;Ankaufdatum;Ankaufspreis;Verkaeufer;AufbereitungSoll;AufbereitungIst;Verkaufsdatum;Verkaufspreis;Kaeufer;RechnungsNr;RechnungStatus;RechnungTotal;MWST;Deckungsbeitrag;ZahlungenEingang;Ausstattungslinie;Karosserieform;AnzahlTueren",
     ];
     for (const v of vehicles) {
       const purchasePrice = v.purchase?.purchasePrice != null ? Number(v.purchase.purchasePrice) : null;
@@ -1192,6 +1192,9 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
           vat != null ? num(vat) : "",
           margin != null ? num(margin) : "",
           num(paid),
+          v.trimLevel ?? "",
+          v.bodyStyle ?? "",
+          v.doorCount ?? "",
         ].map(esc).join(";"),
       );
     }

@@ -19,6 +19,7 @@ import {
 } from "../lib/uploads.js";
 import { contactDisplayName } from "./contacts.routes.js";
 import { httpUrl, safeHttpUrl } from "../lib/urls.js";
+import { vehicleModelSchema, vehicleSpecsSchema } from "../lib/vehicle-fields.js";
 
 const VEHICLE_STATUSES = [
   "ANGEFRAGT",
@@ -55,6 +56,7 @@ const nullableText = z.preprocess(
 );
 
 const vehicleFieldsSchema = {
+  ...vehicleSpecsSchema,
   variant: nullableText,
   chassisNumber: nullableText,
   firstRegistration: nullableDate,
@@ -79,14 +81,14 @@ const vehicleFieldsSchema = {
 
 const vehicleCreateSchema = z.object({
   make: z.string().trim().min(1, "Marke fehlt").max(80),
-  model: z.string().trim().min(1, "Modell fehlt").max(80),
+  model: vehicleModelSchema,
   status: z.enum(VEHICLE_STATUSES).optional(),
   ...vehicleFieldsSchema,
 });
 
 const vehicleUpdateSchema = z.object({
   make: z.string().trim().min(1).max(80).optional(),
-  model: z.string().trim().min(1).max(80).optional(),
+  model: vehicleModelSchema.optional(),
   status: z.enum(VEHICLE_STATUSES).optional(),
   ...vehicleFieldsSchema,
 });
@@ -174,6 +176,7 @@ function serializeVehicleList(v: VehicleListRow) {
     make: v.make,
     model: v.model,
     variant: v.variant,
+    trimLevel: v.trimLevel,
     bodyStyle: v.bodyStyle,
     doorCount: v.doorCount,
     chassisNumber: v.chassisNumber,
@@ -434,6 +437,7 @@ export async function vehicleRoutes(app: FastifyInstance): Promise<void> {
               { make: { contains: q, mode: "insensitive" as const } },
               { model: { contains: q, mode: "insensitive" as const } },
               { variant: { contains: q, mode: "insensitive" as const } },
+              { trimLevel: { contains: q, mode: "insensitive" as const } },
               { chassisNumber: { contains: q, mode: "insensitive" as const } },
               { plates: { contains: q, mode: "insensitive" as const } },
             ],
@@ -468,6 +472,9 @@ export async function vehicleRoutes(app: FastifyInstance): Promise<void> {
         model: body.model.trim(),
         ...(body.status ? { status: body.status } : {}),
         variant: body.variant ?? null,
+        trimLevel: body.trimLevel ?? null,
+        bodyStyle: body.bodyStyle ?? null,
+        doorCount: body.doorCount ?? null,
         chassisNumber: body.chassisNumber ?? null,
         firstRegistration: body.firstRegistration ?? null,
         mileageKm: body.mileageKm ?? null,
@@ -505,7 +512,7 @@ export async function vehicleRoutes(app: FastifyInstance): Promise<void> {
     const data: Record<string, unknown> = {};
     if (body.make !== undefined) data.make = body.make.trim();
     if (body.model !== undefined) data.model = body.model.trim();
-    for (const f of ["variant", "chassisNumber", "fuel", "transmission", "color", "plates", "description", "as24Url"] as const) {
+    for (const f of ["variant", "trimLevel", "bodyStyle", "doorCount", "chassisNumber", "fuel", "transmission", "color", "plates", "description", "as24Url"] as const) {
       if (body[f] !== undefined) data[f] = body[f] ?? null;
     }
     for (const f of ["firstRegistration", "mfkUntil"] as const) {

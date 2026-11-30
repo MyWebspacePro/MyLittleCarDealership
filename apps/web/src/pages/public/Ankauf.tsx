@@ -1,5 +1,4 @@
-import { BODY_STYLE_LABELS } from "../../lib/types";
-import { Field, Select } from "../../components/ui";
+import { Field, Input } from "../../components/ui";
 import { VehicleSelect } from "../../components/VehicleSelect";
 import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -22,7 +21,7 @@ export default function Ankauf() {
     sellerEmail: "",
     make: "",
     model: "",
-    variant: "",
+    trimLevel: "",
     bodyStyle: "",
     doorCount: "",
     year: "",
@@ -65,7 +64,7 @@ export default function Ankauf() {
       body.append("model", form.model);
       if (form.bodyStyle) body.append("bodyStyle", form.bodyStyle);
       if (form.doorCount) body.append("doorCount", form.doorCount);
-      if (form.variant) body.append("variant", form.variant);
+      if (form.trimLevel) body.append("trimLevel", form.trimLevel);
       if (form.year) body.append("year", form.year);
       if (form.mileageKm) body.append("mileageKm", form.mileageKm);
       if (form.askingPrice) body.append("askingPrice", form.askingPrice);
@@ -129,23 +128,16 @@ export default function Ankauf() {
           </label>
           <label className="text-sm">
             <span className="mb-1 block font-medium text-slate-700">Modell *</span>
-            <input required value={form.model} onChange={set("model")} placeholder="Golf" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            <Input required value={form.model} onChange={set("model")} placeholder="Golf 1.5 eTSI Life" maxLength={240} />
           </label>
-          <label className="text-sm">
-            <span className="mb-1 block font-medium text-slate-700">Typ / Ausstattung</span>
-            <input value={form.variant} onChange={set("variant")} placeholder="1.5 eTSI Life" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-          </label>
+          <Field label="Ausstattungslinie">
+            <Input value={form.trimLevel} onChange={set("trimLevel")} placeholder="Comfort" maxLength={120} />
+          </Field>
           <Field label="Karosserieform">
-            <Select value={form.bodyStyle} onChange={set("bodyStyle")}>
-              <option value="">Keine Angabe</option>
-              {Object.entries(BODY_STYLE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </Select>
+            <VehicleSelect field="bodyStyle" value={form.bodyStyle} onChange={set("bodyStyle")} />
           </Field>
           <Field label="Anzahl Türen">
-            <Select value={form.doorCount} onChange={set("doorCount")}>
-              <option value="">Keine Angabe</option>
-              {[2, 3, 4, 5, 6].map((count) => <option key={count}>{count}</option>)}
-            </Select>
+            <VehicleSelect field="doorCount" value={form.doorCount} onChange={set("doorCount")} />
           </Field>
           <label className="text-sm">
             <span className="mb-1 block font-medium text-slate-700">Jahrgang (EZ)</span>

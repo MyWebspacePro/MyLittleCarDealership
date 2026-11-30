@@ -429,6 +429,7 @@ export interface VehicleBase {
   make: string;
   model: string;
   variant: string | null;
+  trimLevel: string | null;
   chassisNumber: string | null;
   firstRegistration: string | null;
   mileageKm: number | null;
@@ -576,6 +577,7 @@ export interface PurchaseLead {
   make: string | null;
   model: string | null;
   variant: string | null;
+  trimLevel: string | null;
   mileageKm: number | null;
   year: number | null;
   askingPrice: number | null;
@@ -963,3 +965,16 @@ export const BODY_STYLE_LABELS = {
   KASTENWAGEN: "Kastenwagen",
   SONSTIGE: "Andere Karosserieform",
 } as const;
+
+export function vehicleModelName(model?: string | null, variant?: string | null): string {
+  const modelText = model?.trim() ?? "";
+  const variantText = variant?.trim() ?? "";
+  if (!modelText || !variantText) return modelText || variantText;
+
+  const normalize = (value: string) => ` ${value.toLowerCase().replace(/\s+/g, " ")} `;
+  const normalizedModel = normalize(modelText);
+  const normalizedVariant = normalize(variantText);
+  if (normalizedModel.includes(normalizedVariant)) return modelText;
+  if (normalizedVariant.startsWith(normalizedModel)) return variantText;
+  return `${modelText} ${variantText}`;
+}

@@ -1,8 +1,8 @@
-import { BodyStyle } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { sendMail } from "../lib/mailer.js";
+import { vehicleModelSchema, vehicleSpecsSchema } from "../lib/vehicle-fields.js";
 import { LEADS_DOCS_DIR, LEADS_PHOTOS_DIR, isPhotoMime, saveUpload, sanitizeOriginalName, UploadError, withUploadCleanup } from "../lib/uploads.js";
 
 // Öffentliche Seite (Phase F): Fahrzeugbörse (Verkaufsfahrzeuge ohne
@@ -57,13 +57,12 @@ export async function publicRoutes(app: FastifyInstance): Promise<void> {
   // ── Ankaufsformular (Erstkontakt) ────────────────────────────────────────
 
   const leadSchema = z.object({
+    ...vehicleSpecsSchema,
     sellerName: z.string().trim().min(2).max(120),
     sellerPhone: z.string().trim().min(6).max(50),
     sellerEmail: z.string().trim().max(200).pipe(z.email().or(z.literal(""))).optional(),
     make: z.string().trim().min(1).max(60),
-    model: z.string().trim().min(1).max(60),
-    bodyStyle: z.enum(BodyStyle).optional(),
-    doorCount: z.enum(["2", "3", "4", "5", "6"]).transform(Number).optional(),
+    model: vehicleModelSchema,
     variant: z.string().trim().max(120).optional(),
     mileageKm: z.coerce.number().int().min(0).max(2_000_000).optional(),
     year: z.coerce.number().int().min(1950).max(new Date().getFullYear() + 1).optional(),
@@ -130,6 +129,7 @@ export async function publicRoutes(app: FastifyInstance): Promise<void> {
         make: body.make,
         model: body.model,
         variant: body.variant || null,
+        trimLevel: body.trimLevel,
         bodyStyle: body.bodyStyle,
         doorCount: body.doorCount,
         mileageKm: body.mileageKm ?? null,
@@ -153,6 +153,7 @@ export async function publicRoutes(app: FastifyInstance): Promise<void> {
             `Telefon: ${body.sellerPhone}`,
             body.sellerEmail ? `E-Mail: ${body.sellerEmail}` : "",
             `Fahrzeug: ${body.make} ${body.model}${body.variant ? ` ${body.variant}` : ""}`,
+            body.trimLevel ? `Ausstattungslinie: ${body.trimLevel}` : "",
             body.year ? `Jahrgang: ${body.year}` : "",
             body.mileageKm ? `Kilometer: ${body.mileageKm.toLocaleString("de-CH")} km` : "",
             body.askingPrice ? `Preisvorstellung: ${body.askingPrice.toLocaleString("de-CH")} CHF` : "",

@@ -225,7 +225,8 @@ model Vehicle {
   statusChangedAt   DateTime      @default(now())
   make              String
   model             String
-  variant           String? // Typ/Bezeichnung, z. B. "2.0 TDI Sportline"
+  variant           String? // Typ/Bezeichnung aus älteren Einträgen
+  trimLevel         String?
   chassisNumber     String? @unique // Stammnummer / CHID
   firstRegistration DateTime?
   mileageKm         Int?
@@ -694,6 +695,7 @@ model PurchaseLead {
   make        String?
   model       String?
   variant     String?
+  trimLevel   String?
   mileageKm   Int?
   year        Int? // Baujahr / Jahr der ersten Inverkehrtsetzung
   askingPrice Decimal? @db.Decimal(12, 2) // Preisvorstellung des Verkäufers

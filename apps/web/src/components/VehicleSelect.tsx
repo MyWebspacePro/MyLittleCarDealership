@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ComponentProps } from "react";
 import { api } from "../lib/api";
+import { BODY_STYLE_LABELS } from "../lib/types";
 import { Select } from "./ui";
 
 const vehicleOptions = {
@@ -17,6 +18,8 @@ const vehicleOptions = {
   fuel: ["Benzin", "Diesel", "Elektro", "Hybrid (Benzin)", "Hybrid (Diesel)", "Plug-in-Hybrid (Benzin)", "Plug-in-Hybrid (Diesel)", "Erdgas (CNG)", "Flüssiggas (LPG)", "Wasserstoff", "Sonstiger Treibstoff"],
   transmission: ["Automat", "Schaltgetriebe", "Halbautomatik"],
   color: ["Beige", "Blau", "Braun", "Gelb", "Gold", "Grau", "Grün", "Orange", "Rot", "Schwarz", "Silber", "Violett", "Weiss", "Mehrfarbig", "Andere Farbe"],
+  bodyStyle: Object.keys(BODY_STYLE_LABELS),
+  doorCount: ["2", "3", "4", "5", "6"],
 };
 
 type VehicleField = keyof typeof vehicleOptions;
@@ -39,7 +42,11 @@ export function VehicleSelect({ field, value, required, ...props }: Omit<Compone
     <Select {...props} value={value} required={required}>
       <option value="">{required ? "Bitte wählen" : "Keine Angabe"}</option>
       {value && !choices.includes(value) ? <option value={value}>{value}</option> : null}
-      {choices.map((choice) => <option key={choice}>{choice}</option>)}
+      {choices.map((choice) => (
+        <option key={choice} value={choice}>
+          {field === "bodyStyle" ? BODY_STYLE_LABELS[choice as keyof typeof BODY_STYLE_LABELS] : choice}
+        </option>
+      ))}
     </Select>
   );
 }
