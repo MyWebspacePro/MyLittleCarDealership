@@ -1,5 +1,6 @@
 import { cloneElement, forwardRef, isValidElement, useEffect, useId, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
+import { createPortal } from "react-dom";
 import { AlertCircle, CheckCircle2, Info, Loader2, X } from "lucide-react";
 import type { Role } from "../lib/types";
 import { ROLE_LABELS } from "../lib/types";
@@ -194,7 +195,9 @@ export function Modal({
   children: ReactNode;
   wide?: boolean;
 }) {
+  const overlayRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const titleId = useId();
   const descId = useId();
@@ -202,6 +205,41 @@ export function Modal({
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const overlay = overlayRef.current;
+    const scrollArea = scrollRef.current;
+    if (!open || !viewport || !overlay || !scrollArea) return;
+
+    let height = viewport.height;
+    const syncViewport = () => {
+      Object.assign(overlay.style, {
+        top: `${viewport.offsetTop}px`,
+        left: `${viewport.offsetLeft}px`,
+        width: `${viewport.width}px`,
+        height: `${viewport.height}px`,
+      });
+
+      // Wenn die Bildschirmtastatur Platz belegt, das aktive Feld im Dialog sichtbar halten.
+      const focused = document.activeElement;
+      if (viewport.height < height && focused instanceof HTMLElement && scrollArea.contains(focused)) {
+        const field = focused.getBoundingClientRect();
+        const area = scrollArea.getBoundingClientRect();
+        if (field.bottom > area.bottom - 8) scrollArea.scrollTop += field.bottom - area.bottom + 8;
+        else if (field.top < area.top + 8) scrollArea.scrollTop += field.top - area.top - 8;
+      }
+      height = viewport.height;
+    };
+
+    syncViewport();
+    viewport.addEventListener("resize", syncViewport);
+    viewport.addEventListener("scroll", syncViewport);
+    return () => {
+      viewport.removeEventListener("resize", syncViewport);
+      viewport.removeEventListener("scroll", syncViewport);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -219,7 +257,7 @@ export function Modal({
         ) ?? [],
       ).filter((el) => el.offsetParent !== null);
     const first = focusables()[0];
-    (first ?? dialogRef.current)?.focus();
+    (first ?? dialogRef.current)?.focus({ preventScroll: true });
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -247,13 +285,13 @@ export function Modal({
     return () => {
       document.removeEventListener("keydown", onKeyDown, true);
       document.body.style.overflow = prevOverflow;
-      previouslyFocused?.focus?.();
+      previouslyFocused?.focus({ preventScroll: true });
     };
   }, [open]);
 
   if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+  return createPortal(
+    <div ref={overlayRef} className="fixed top-0 left-0 z-50 flex h-dvh w-full items-center justify-center sm:p-4">
       <div className="absolute inset-0 bg-slate-950/40 backdrop-blur-sm" onClick={onClose} />
       <div
         ref={dialogRef}
@@ -262,25 +300,28 @@ export function Modal({
         aria-labelledby={titleId}
         aria-describedby={description ? descId : undefined}
         tabIndex={-1}
-        className={`relative flex max-h-full w-full flex-col overflow-hidden ${wide ? "max-w-4xl" : "max-w-lg"} rounded-2xl border border-slate-200 bg-white shadow-xl`}
+        className={`relative flex h-full max-h-full w-full flex-col overflow-hidden bg-white [overflow-wrap:anywhere] sm:h-auto ${wide ? "sm:max-w-6xl" : "sm:max-w-2xl"} sm:rounded-2xl sm:border sm:border-slate-200 sm:shadow-xl`}
       >
-        <div className="flex shrink-0 items-start justify-between border-b border-slate-100 px-5 py-4">
-          <div>
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-4 py-2 sm:px-6 sm:py-4">
+          <div className="min-w-0">
             <h2 id={titleId} className="text-base font-semibold text-slate-900">{title}</h2>
             {description ? <p id={descId} className="mt-0.5 text-xs text-slate-500">{description}</p> : null}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 sm:size-8"
             aria-label="Schliessen"
           >
             <X size={18} />
           </button>
         </div>
-        <div className="min-h-0 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
+        <div ref={scrollRef} className="modal-content min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
+          {children}
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

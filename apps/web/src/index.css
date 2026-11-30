@@ -26,3 +26,25 @@ body {
   scrollbar-width: thin;
   scrollbar-color: rgb(51 65 85) transparent;
 }
+
+.modal-content {
+  container: modal / inline-size;
+}
+
+@container modal (width < 37rem) {
+  .modal-content form .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .modal-content form .grid > * {
+    grid-column: auto;
+    min-width: 0;
+  }
+
+  .modal-content :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea) {
+    min-width: 0;
+    max-width: 100%;
+    min-height: 44px;
+    font-size: 1rem;
+  }
+}

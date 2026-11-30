@@ -759,11 +759,11 @@ export default function Posteingang() {
                     .filter((f) => f.kind !== "FOTO")
                     .map((f) => (
                       <div key={f.id} className="flex items-center justify-between gap-2 px-3 py-2">
-                        <div className="min-w-0">
+                        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
                           <Badge className="bg-slate-100 text-slate-600 ring-slate-200">{LEAD_FILE_KIND_LABELS[f.kind]}</Badge>
-                          <span className="ml-2 truncate text-sm text-slate-700">{f.originalName ?? f.filename}</span>
+                          <span className="min-w-0 text-sm text-slate-700">{f.originalName ?? f.filename}</span>
                         </div>
-                        <div className="flex gap-1">
+                        <div className="flex shrink-0 gap-1">
                           <button
                             type="button"
                             title="Herunterladen"

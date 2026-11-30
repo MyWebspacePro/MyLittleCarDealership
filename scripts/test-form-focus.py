@@ -16,6 +16,14 @@ if os.environ.get("SMOKE_ALLOW_DATA_CHANGES") != "1" or urlsplit(base).hostname 
 suffix = uuid4().hex[:8]
 
 
+def login(page):
+    page.goto(base + "/login")
+    page.locator("input[type=email]").fill("chef@mylittlecardealership.ch")
+    page.locator("input[type=password]").fill("changeme")
+    page.get_by_role("button", name="Anmelden").click()
+    page.wait_for_url(base + "/")
+
+
 def type_text(field, value):
     field.click()
     field.press_sequentially(value, delay=25)
@@ -45,22 +53,20 @@ def see_specs(page, trim, body, doors):
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch()
     page = browser.new_page()
-    page.goto(base + "/login")
-    page.locator("input[type=email]").fill("chef@mylittlecardealership.ch")
-    page.locator("input[type=password]").fill("changeme")
-    page.get_by_role("button", name="Anmelden").click()
-    page.wait_for_url(base + "/")
+    login(page)
     page.goto(base + "/settings")
     manual = f"Manuell {suffix}"
     imported = f"Import {suffix}"
     page.get_by_label("Neue Fahrzeugmarke").fill(manual)
     page.get_by_role("button", name="Marke hinzufügen").click()
-    expect(page.get_by_text(manual, exact=True)).to_be_visible()
+    makes = page.get_by_text(manual)
+    expect(makes).to_be_visible()
     page.get_by_label("Marken aus CSV importieren").set_input_files({
         "name": "marken.csv", "mimeType": "text/csv",
         "buffer": f'Marke\r\n"{imported}"\r\n{imported.lower()}\r\n'.encode(),
     })
-    expect(page.get_by_text(f"{manual}, {imported}", exact=True)).to_be_visible()
+    expect(makes).to_contain_text(f"{manual}, {imported}")
+    assert makes.inner_text().lower().split(", ").count(imported.lower()) == 1
     page.goto(base + "/ankauf")
     page.get_by_label("Marke *", exact=True).select_option(label=imported)
     enter_specs(page, "Sport", "Coupé", "2")
@@ -117,6 +123,7 @@ with sync_playwright() as playwright:
     trigger = page.get_by_role("button", name="Neues Fahrzeug", exact=True).first
     trigger.click()
     dialog = page.get_by_role("dialog", name="Neues Fahrzeug")
+    assert dialog.bounding_box()["width"] >= 700
     model = f"Yaris Fokus {suffix}"
     for label, choice in (("Marke *", imported), ("Treibstoff", "Elektro"), ("Getriebe", "Automat"), ("Farbe", "Blau")):
         field = dialog.get_by_label(label, exact=True)
@@ -189,4 +196,26 @@ with sync_playwright() as playwright:
     save(page, dialog.get_by_role("button", name="Speichern"), "/api/appointments")
     expect(page.get_by_text(title, exact=True)).to_be_visible()
     print("Termin eingegeben, gespeichert und im Kalender gefunden.")
+
+    phone = browser.new_page(viewport={"width": 320, "height": 640}, is_mobile=True, has_touch=True)
+    login(phone)
+    phone.goto(base + f"/fahrzeuge/{vehicle['id']}")
+    phone.get_by_role("button", name="Bearbeiten", exact=True).first.tap()
+    mobile = phone.get_by_role("dialog", name="Fahrzeugdaten bearbeiten")
+    assert mobile.bounding_box()["width"] == 320
+    dropdown = mobile.get_by_label("Treibstoff", exact=True)
+    dropdown.select_option(label="Plug-in-Hybrid (Benzin)")
+    assert dropdown.bounding_box()["width"] >= 270
+    assert mobile.locator(".modal-content").evaluate("(el) => el.scrollWidth <= el.clientWidth")
+    price = mobile.get_by_label("Verkaufspreis", exact=True)
+    price.tap()
+    phone.set_viewport_size({"width": 320, "height": 380})
+    expect(price).to_be_in_viewport(ratio=1)
+    expect(mobile.get_by_role("button", name="Schliessen")).to_be_in_viewport(ratio=1)
+    price.fill("12990")
+    mobile.get_by_role("button", name="Speichern", exact=True).tap()
+    expect(mobile).not_to_be_visible()
+    expect(phone.get_by_text("Plug-in-Hybrid (Benzin)", exact=True)).to_be_visible()
+    expect(phone.locator("dt").filter(has_text="Verkaufspreis").locator("xpath=../dd")).to_contain_text("990")
+    print("Schmalen Handydialog ohne horizontales Scrollen geprüft, Eingaben per Touch gespeichert.")
     browser.close()
