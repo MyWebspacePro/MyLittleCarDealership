@@ -160,7 +160,7 @@ async function processOne(v) {
   } catch (err) {
     error = `browser4-Fehler: ${(err.message || String(err)).slice(0, 300)}`;
   }
-  await api("/internal/price-check/result", {
+  await api("/api/internal/price-check/result", {
     method: "POST",
     body: JSON.stringify({ vehicleId: v.id, comps, error }),
   });
@@ -171,7 +171,7 @@ async function tick() {
   try {
     // API-IP pro Tick neu ermitteln (Container kann bei Deploy neu starten).
     apiBase = resolveApiBase();
-    const { vehicles } = await api("/internal/price-check/queue");
+    const { vehicles } = await api("/api/internal/price-check/queue");
     console.log(`Queue: ${vehicles.length} offen · API ${apiBase}`);
     for (const v of vehicles) await processOne(v);
   } catch (err) {
