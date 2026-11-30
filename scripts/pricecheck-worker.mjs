@@ -64,9 +64,10 @@ function resolveApiBase() {
 }
 
 const API_BASE = resolveApiBase();
+let apiBase = API_BASE;
 
 async function api(path, opts = {}) {
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await fetch(`${apiBase}${path}`, {
     ...opts,
     headers: {
       "Content-Type": "application/json",
@@ -168,8 +169,10 @@ async function processOne(v) {
 
 async function tick() {
   try {
+    // API-IP pro Tick neu ermitteln (Container kann bei Deploy neu starten).
+    apiBase = resolveApiBase();
     const { vehicles } = await api("/internal/price-check/queue");
-    console.log(`Queue: ${vehicles.length} offen · API ${API_BASE}`);
+    console.log(`Queue: ${vehicles.length} offen · API ${apiBase}`);
     for (const v of vehicles) await processOne(v);
   } catch (err) {
     console.error("tick fehlgeschlagen:", err.message || err);
