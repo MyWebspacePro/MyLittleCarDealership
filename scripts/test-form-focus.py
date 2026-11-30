@@ -49,6 +49,10 @@ with sync_playwright() as playwright:
         "buffer": f'Marke\r\n"{imported}"\r\n{imported.lower()}\r\n'.encode(),
     })
     expect(page.get_by_text(f"{manual}, {imported}", exact=True)).to_be_visible()
+    page.goto(base + "/ankauf")
+    page.get_by_label("Marke *", exact=True).select_option(label=imported)
+    page.goto(base + "/schnell")
+    page.get_by_label("Marke *", exact=True).select_option(label=manual)
     page.goto(base + "/fahrzeuge")
 
     trigger = page.get_by_role("button", name="Neues Fahrzeug", exact=True).first
@@ -73,6 +77,13 @@ with sync_playwright() as playwright:
     vehicle = save(page, create, "/api/vehicles")
     assert (vehicle["make"], vehicle["fuel"], vehicle["transmission"], vehicle["color"]) == (imported, "Elektro", "Automat", "Blau")
     expect(page.get_by_role("heading", name=f"{imported} {model}", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Bearbeiten", exact=True).first.click()
+    editing = page.get_by_role("dialog", name="Fahrzeugdaten bearbeiten")
+    expect(editing.get_by_label("Marke *", exact=True)).to_have_value(imported)
+    expect(editing.get_by_label("Treibstoff", exact=True)).to_have_value("Elektro")
+    expect(editing.get_by_label("Getriebe", exact=True)).to_have_value("Automat")
+    expect(editing.get_by_label("Farbe", exact=True)).to_have_value("Blau")
+    page.keyboard.press("Escape")
     print("Fahrzeug eingegeben, gespeichert und im Detail geöffnet.")
 
     page.goto(base + "/fahrzeuge")

@@ -12,6 +12,10 @@ import { LEADS_DOCS_DIR, LEADS_PHOTOS_DIR, isPhotoMime, saveUpload, sanitizeOrig
 const MAX_LEAD_UPLOAD_BYTES = 19 * 1024 * 1024;
 
 export async function publicRoutes(app: FastifyInstance): Promise<void> {
+  app.get("/public/vehicle-makes", async () => {
+    const settings = await prisma.setting.findUnique({ where: { id: 1 }, select: { vehicleMakes: true } });
+    return settings?.vehicleMakes ?? [];
+  });
   app.get("/public/company", async () => {
     return prisma.setting.findUnique({
       where: { id: 1 },

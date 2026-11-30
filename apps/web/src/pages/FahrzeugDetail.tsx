@@ -1,3 +1,4 @@
+import { VehicleSelect } from "../components/VehicleSelect";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -541,7 +542,7 @@ export default function FahrzeugDetail() {
       costEstimate: woForm.costEstimate || null,
       costActual: woForm.costActual || null,
       plannedFor: woForm.plannedFor || null,
-      providerName: woForm.providerId ? undefined : woForm.providerName || null,
+      providerName: woForm.providerId ? null : woForm.providerName || null,
     };
     if (woEditing) {
       updateWorkOrderMutation.mutate({ id: woEditing.id, body });
@@ -2383,7 +2384,7 @@ export default function FahrzeugDetail() {
           <form onSubmit={submitEdit} className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <Field label="Marke *">
-                <Input value={editForm.make} onChange={(e) => setEditForm({ ...editForm, make: e.target.value })} required />
+                <VehicleSelect field="make" value={editForm.make} onChange={(e) => setEditForm({ ...editForm, make: e.target.value })} required />
               </Field>
               <Field label="Modell *">
                 <Input value={editForm.model} onChange={(e) => setEditForm({ ...editForm, model: e.target.value })} required />
@@ -2405,15 +2406,15 @@ export default function FahrzeugDetail() {
                 <Input type="number" min={0} value={editForm.mileageKm} onChange={(e) => setEditForm({ ...editForm, mileageKm: e.target.value })} />
               </Field>
               <Field label="Treibstoff">
-                <Input value={editForm.fuel} onChange={(e) => setEditForm({ ...editForm, fuel: e.target.value })} />
+                <VehicleSelect field="fuel" value={editForm.fuel} onChange={(e) => setEditForm({ ...editForm, fuel: e.target.value })} />
               </Field>
               <Field label="Getriebe">
-                <Input value={editForm.transmission} onChange={(e) => setEditForm({ ...editForm, transmission: e.target.value })} />
+                <VehicleSelect field="transmission" value={editForm.transmission} onChange={(e) => setEditForm({ ...editForm, transmission: e.target.value })} />
               </Field>
             </div>
             <div className="grid grid-cols-4 gap-3">
               <Field label="Farbe">
-                <Input value={editForm.color} onChange={(e) => setEditForm({ ...editForm, color: e.target.value })} />
+                <VehicleSelect field="color" value={editForm.color} onChange={(e) => setEditForm({ ...editForm, color: e.target.value })} />
               </Field>
               <Field label="Kennzeichen">
                 <Input value={editForm.plates} onChange={(e) => setEditForm({ ...editForm, plates: e.target.value })} />
@@ -2567,27 +2568,17 @@ export default function FahrzeugDetail() {
               required
             />
           </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Anbieter" hint="aus Stammdaten — oder leer lassen für Freitext">
-              <Select value={woForm.providerId} onChange={(e) => setWoForm({ ...woForm, providerId: e.target.value })}>
-                <option value="">– ohne gespeicherten Anbieter –</option>
-                {(providers ?? []).map((pv) => (
-                  <option key={pv.id} value={pv.id}>
-                    {pv.name} ({PROVIDER_TYPE_LABELS[pv.providerType]})
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            {!woForm.providerId ? (
-              <Field label="Anbieter (Freitext)">
-                <Input
-                  value={woForm.providerName}
-                  onChange={(e) => setWoForm({ ...woForm, providerName: e.target.value })}
-                  placeholder="z. B. Dellen-Doktor"
-                />
-              </Field>
-            ) : null}
-          </div>
+          <Field label="Anbieter">
+            <Select value={woForm.providerId || (woForm.providerName ? "existing-name" : "")} onChange={(e) => {
+              if (e.target.value !== "existing-name") setWoForm({ ...woForm, providerId: e.target.value, providerName: "" });
+            }}>
+              <option value="">– ohne Anbieter –</option>
+              {woForm.providerName && !woForm.providerId ? <option value="existing-name">{woForm.providerName}</option> : null}
+              {(providers ?? []).map((pv) => (
+                <option key={pv.id} value={pv.id}>{pv.name} ({PROVIDER_TYPE_LABELS[pv.providerType]})</option>
+              ))}
+            </Select>
+          </Field>
           <div className="grid grid-cols-3 gap-3">
             <Field label="Kosten-Schätzung (CHF)">
               <Input type="number" min={0} step={10} value={woForm.costEstimate} onChange={(e) => setWoForm({ ...woForm, costEstimate: e.target.value })} />

@@ -1,3 +1,4 @@
+import { VehicleSelect } from "../components/VehicleSelect";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -469,7 +470,7 @@ export default function SchnellAnlage() {
 
           <div className="grid grid-cols-2 gap-3">
             <Field label="Marke *">
-              <Input value={make} onChange={(e) => setMake(e.target.value)} placeholder="Volkswagen" />
+              <VehicleSelect field="make" value={make} onChange={(e) => setMake(e.target.value)} />
             </Field>
             <Field label="Modell *">
               <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Golf" />
@@ -592,13 +593,13 @@ export default function SchnellAnlage() {
 
           <div className="grid grid-cols-2 gap-3">
             <Field label="Farbe">
-              <Input value={color} onChange={(e) => setColor(e.target.value)} placeholder="z. B. Weiss" />
+              <VehicleSelect field="color" value={color} onChange={(e) => setColor(e.target.value)} />
             </Field>
             <Field label="Treibstoff">
-              <Input value={fuel} onChange={(e) => setFuel(e.target.value)} placeholder="Benzin / Diesel" />
+              <VehicleSelect field="fuel" value={fuel} onChange={(e) => setFuel(e.target.value)} />
             </Field>
             <Field label="Getriebe">
-              <Input value={transmission} onChange={(e) => setTransmission(e.target.value)} placeholder="Automat / Manuell" />
+              <VehicleSelect field="transmission" value={transmission} onChange={(e) => setTransmission(e.target.value)} />
             </Field>
           </div>
 

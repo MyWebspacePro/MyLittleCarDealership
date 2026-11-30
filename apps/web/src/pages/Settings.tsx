@@ -91,6 +91,7 @@ export default function Settings() {
     mutationFn: (makes: string[]) => api<Setting>("/settings/vehicle-makes", { method: "POST", body: JSON.stringify({ makes }) }),
     onSuccess: (updated) => {
       setAddedMakes(updated.vehicleMakes);
+      queryClient.setQueryData(["vehicle-makes"], updated.vehicleMakes);
       void queryClient.invalidateQueries({ queryKey: ["settings"], refetchType: "none" });
       setMake("");
     },

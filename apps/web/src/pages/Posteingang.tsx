@@ -1,3 +1,4 @@
+import { VehicleSelect } from "../components/VehicleSelect";
 import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
@@ -566,7 +567,7 @@ export default function Posteingang() {
               <Input type="email" value={form.sellerEmail} onChange={(e) => setForm({ ...form, sellerEmail: e.target.value })} />
             </Field>
             <Field label="Marke">
-              <Input value={form.make} onChange={(e) => setForm({ ...form, make: e.target.value })} />
+              <VehicleSelect field="make" value={form.make} onChange={(e) => setForm({ ...form, make: e.target.value })} />
             </Field>
             <Field label="Modell">
               <Input value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
@@ -771,7 +772,7 @@ export default function Posteingang() {
           <form onSubmit={submitConvert} className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <Field label="Marke *">
-                <Input value={convertForm.make} onChange={(e) => setConvertForm({ ...convertForm, make: e.target.value })} required />
+                <VehicleSelect field="make" value={convertForm.make} onChange={(e) => setConvertForm({ ...convertForm, make: e.target.value })} required />
               </Field>
               <Field label="Modell *">
                 <Input value={convertForm.model} onChange={(e) => setConvertForm({ ...convertForm, model: e.target.value })} required />

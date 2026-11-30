@@ -1,3 +1,4 @@
+import { VehicleSelect } from "../../components/VehicleSelect";
 import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Camera, CheckCircle2, FileUp, Send, ShieldCheck } from "lucide-react";
@@ -33,7 +34,7 @@ export default function Ankauf() {
   const [error, setError] = useState<string | null>(null);
   const honeypotRef = useRef<HTMLInputElement>(null);
 
-  const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+  const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setForm({ ...form, [key]: e.target.type === "checkbox" ? (e.target as HTMLInputElement).checked : e.target.value });
 
   function addPhotos(files: FileList | null) {
@@ -118,7 +119,7 @@ export default function Ankauf() {
           <input ref={honeypotRef} name="company" tabIndex={-1} autoComplete="off" className="hidden" aria-hidden="true" />
           <label className="text-sm">
             <span className="mb-1 block font-medium text-slate-700">Marke *</span>
-            <input required value={form.make} onChange={set("make")} placeholder="Volkswagen" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            <VehicleSelect field="make" required value={form.make} onChange={set("make")} />
           </label>
           <label className="text-sm">
             <span className="mb-1 block font-medium text-slate-700">Modell *</span>
