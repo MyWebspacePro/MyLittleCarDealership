@@ -15,6 +15,7 @@ import {
   FileText,
   Info,
   Link2,
+  Loader2,
   Mail,
   MessageCircle,
   Pencil,
@@ -23,6 +24,7 @@ import {
   Save,
   Send,
   ShieldAlert,
+  Sparkles,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -72,6 +74,7 @@ import {
   type DocumentKind,
   type GeneratedDocumentInfo,
   type Inquiry,
+  type PriceCheckInfo,
   type Provider,
   type ProviderType,
   type PurchaseDeal,
@@ -480,6 +483,18 @@ export default function FahrzeugDetail() {
   const docDeleteMutation = useMutation({
     mutationFn: (docId: string) => api(`/vehicles/${id}/documents/${docId}`, { method: "DELETE" }),
     onSuccess: invalidate,
+    onError: (err: Error) => setPageError(err.message),
+  });
+
+  // Preis-Check (AutoScout24 + KI): Status pollen, solange in Queue/Läuft.
+  const { data: priceCheck } = useQuery({
+    queryKey: ["price-check", id],
+    queryFn: () => api<PriceCheckInfo>(`/vehicles/${id}/price-check`),
+    refetchInterval: (q) => (q.state.data && (q.state.data.status === "OFFEN" || q.state.data.status === "LAEUFT") ? 5000 : false),
+  });
+  const priceCheckMutation = useMutation({
+    mutationFn: () => api(`/vehicles/${id}/price-check`, { method: "POST" }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["price-check", id] }),
     onError: (err: Error) => setPageError(err.message),
   });
 
@@ -1218,6 +1233,62 @@ export default function FahrzeugDetail() {
       {tab === "ankauf" ? (
         vehicle.purchase ? (
           <form onSubmit={submitPurchase} className="space-y-6">
+            {/* Preisvorschlag (AutoScout24 + KI) */}
+            <Card>
+              <CardHeader
+                title="Preisvorschlag (AutoScout24 + KI)"
+                description="Vergleichsangebote via browser4, kombiniert mit Ausstattung, Farbe und Verkäuflichkeit."
+                actions={
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => priceCheckMutation.mutate()}
+                    disabled={priceCheckMutation.isPending || priceCheck?.status === "OFFEN" || priceCheck?.status === "LAEUFT"}
+                  >
+                    <Sparkles size={14} />
+                    {priceCheck?.status === "OFFEN" || priceCheck?.status === "LAEUFT" ? "Prüft …" : "Preis vorschlagen"}
+                  </Button>
+                }
+              />
+              <div className="space-y-3 px-5 py-4">
+                {!priceCheck || priceCheck.status === "NEU" ? (
+                  <p className="text-sm text-slate-500">
+                    Noch kein Preisvorschlag. Mit «Preis vorschlagen» prüft das System die Konkurrenz auf AutoScout24.
+                  </p>
+                ) : priceCheck.status === "OFFEN" || priceCheck.status === "LAEUFT" ? (
+                  <div className="flex items-center gap-2 text-sm text-slate-500">
+                    <Loader2 size={16} className="animate-spin" /> Vergleichsangebote werden geladen …
+                  </div>
+                ) : priceCheck.status === "FEHLER" ? (
+                  <Alert kind="error">{priceCheck.rationale ?? "Preis-Check fehlgeschlagen."}</Alert>
+                ) : (
+                  <>
+                    {priceCheck.suggestion != null ? (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">Empfohlener Verkaufspreis</p>
+                        <p className="mt-1 text-2xl font-semibold text-slate-900">{chf(priceCheck.suggestion)}</p>
+                        {priceCheck.low != null && priceCheck.high != null ? (
+                          <p className="text-xs text-slate-500">Bandbreite {chf(priceCheck.low)} – {chf(priceCheck.high)}</p>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    {priceCheck.rationale ? <p className="text-sm text-slate-600">{priceCheck.rationale}</p> : null}
+                    {priceCheck.suggestion != null && (purchaseForm?.estimatedSalePrice == null || purchaseForm?.estimatedSalePrice === "") ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setPurchaseForm({ ...purchaseForm!, estimatedSalePrice: String(priceCheck.suggestion) })}
+                      >
+                        Als Zielverkaufspreis übernehmen
+                      </Button>
+                    ) : null}
+                    {priceCheck.comps.length ? (
+                      <p className="text-xs text-slate-400">{priceCheck.comps.length} Vergleichsangebote berücksichtigt.</p>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            </Card>
             <Card>
               <CardHeader
                 title="Kalkulation"

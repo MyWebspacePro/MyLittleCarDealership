@@ -173,6 +173,34 @@ enum Sellability {
   LAENGER       // steht länger
 }
 
+// Status des Preis-Checks (AutoScout24-Vergleich + KI-Analyse).
+enum PriceCheckStatus {
+  NEU       // noch nie geprüft
+  OFFEN     // in der Queue (Worker holt ab)
+  LAEUFT    // Worker ruft gerade browser4/AutoScout24 ab
+  FERTIG    // Vorschlag vorhanden
+  FEHLER    // Abruf/Analyse fehlgeschlagen
+}
+
+// Vergleichsfahrzeug (Snapshot) für den Preisvorschlag.
+model PriceComp {
+  id            String   @id @default(cuid())
+  vehicle       Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  vehicleId     String
+  source        String   @default("autoscout24")
+  title         String
+  price         Decimal  @db.Decimal(12, 2)
+  year          Int?
+  mileageKm     Int?
+  color         String?
+  equipment     String[] @default([])
+  listingAgeDays Int?    // Inseratsalter (Proxy für Nachfrage/Standzeit)
+  url           String?
+  createdAt     DateTime @default(now())
+
+  @@index([vehicleId])
+}
+
 model Vehicle {
   id                String        @id @default(cuid())
   status            VehicleStatus @default(ANGEFRAGT)
@@ -201,6 +229,15 @@ model Vehicle {
   halter            String?
   leasing           Boolean       @default(false)
   sellability       Sellability   @default(UNBEKANNT)
+  // Preisvorschlag (Phase 2): KI-Analyse aus AutoScout24-Vergleichsdaten
+  // (browser4 auf dem Host) + Ausstattung/Farbe/Verkäuflichkeit.
+  priceCheckStatus  PriceCheckStatus @default(NEU)
+  priceSuggestion   Decimal? @db.Decimal(12, 2) // empfohlener Verkaufspreis
+  priceSuggestionLow Decimal? @db.Decimal(12, 2) // Bandbreite unten
+  priceSuggestionHigh Decimal? @db.Decimal(12, 2) // Bandbreite oben
+  priceRationale    String?  @db.Text          // Begründung / Nachfrage-Einschätzung
+  priceCheckedAt    DateTime?
+  priceComps        PriceComp[]
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 

@@ -25,6 +25,7 @@ import { emailRoutes } from "./modules/emails.routes.js";
 import { communicationRoutes } from "./modules/communications.routes.js";
 import { mediaRoutes } from "./modules/media.routes.js";
 import { aiRoutes } from "./modules/ai.routes.js";
+import { priceCheckRoutes } from "./modules/pricecheck.routes.js";
 
 export async function buildApp() {
   const app = Fastify({
@@ -112,6 +113,7 @@ export async function buildApp() {
   await app.register(emailRoutes, { prefix: "/api" });
   await app.register(communicationRoutes, { prefix: "/api" });
   await app.register(aiRoutes, { prefix: "/api" });
+  await app.register(priceCheckRoutes, { prefix: "/api" });
 
   return app;
 }

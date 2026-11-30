@@ -46,6 +46,10 @@ const schema = z.object({
   MISTRAL_BASE_URL: z.string().default("https://api.mistral.ai/v1"),
   AI_MODEL: z.string().default("mistralai/mistral-small-3.1-24b-instruct"),
   AI_VISION_MAX_EDGE: z.coerce.number().int().min(256).max(2048).default(1280),
+  // Host-Worker (browser4/AutoScout24) → API: gemeinsamer Service-Token.
+  // Der Worker ruft die internen /internal/price-check-Endpunkte damit auf.
+  PRICECHECK_TOKEN: z.string().default(""),
+  PRICECHECK_INTERVAL_MINUTES: z.coerce.number().int().min(1).max(1440).default(60),
 });
 
 export const env = schema.parse(process.env);

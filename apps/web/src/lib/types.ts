@@ -90,6 +90,27 @@ export interface ContactListItem extends Contact {
 
 export type Sellability = "UNBEKANNT" | "LEICHT" | "PAAR_WOCHEN" | "LAENGER";
 
+export type PriceCheckStatus = "NEU" | "OFFEN" | "LAEUFT" | "FERTIG" | "FEHLER";
+
+export interface PriceCheckInfo {
+  status: PriceCheckStatus;
+  suggestion: number | null;
+  low: number | null;
+  high: number | null;
+  rationale: string | null;
+  checkedAt: string | null;
+  comps: {
+    id: string;
+    title: string;
+    price: number;
+    year: number | null;
+    mileageKm: number | null;
+    color: string | null;
+    listingAgeDays: number | null;
+    url: string | null;
+  }[];
+}
+
 export const SELLABILITY_LABELS: Record<Sellability, string> = {
   UNBEKANNT: "Unbekannt",
   LEICHT: "Leicht zu verkaufen",
@@ -418,6 +439,12 @@ export interface VehicleBase {
   halter: string | null;
   leasing: boolean;
   sellability: Sellability;
+  priceCheckStatus: PriceCheckStatus;
+  priceSuggestion: number | null;
+  priceSuggestionLow: number | null;
+  priceSuggestionHigh: number | null;
+  priceRationale: string | null;
+  priceCheckedAt: string | null;
   as24Url: string | null;
   createdAt: string;
   updatedAt: string;
