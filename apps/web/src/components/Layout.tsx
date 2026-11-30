@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { BarChart3, Car, CarFront, CalendarDays, Inbox, LayoutDashboard, LogOut, Settings, UserRound, Users, UsersRound } from "lucide-react";
+import { BarChart3, Car, CarFront, CalendarDays, Camera, Inbox, LayoutDashboard, LogOut, Settings, UserRound, Users, UsersRound } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { ROLE_LABELS } from "../lib/types";
 
 const navigation = [
   { to: "/", label: "Übersicht", icon: LayoutDashboard, end: true },
+  { to: "/schnell", label: "Schnell-Anlage", icon: Camera, end: false },
   { to: "/posteingang", label: "Posteingang", icon: Inbox, end: false },
   { to: "/fahrzeuge", label: "Fahrzeuge", icon: CarFront, end: false },
   { to: "/kunden", label: "Kunden", icon: UsersRound, end: false },

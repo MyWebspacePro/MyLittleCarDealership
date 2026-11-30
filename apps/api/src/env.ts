@@ -32,6 +32,20 @@ const schema = z.object({
     .default("true")
     .transform((v) => v !== "false"),
   IMAP_POLL_SECONDS: z.coerce.number().default(120),
+  // ── KI (anbieter-agnostisch) ─────────────────────────────────────────────
+  // Standard ist OpenRouter (ein Key → viele Modelle, inkl. Mistral/OpenAI).
+  // Ohne Key bleibt die KI-Auslesung deaktiviert (Feature läuft mit Fallback).
+  //   AI_PROVIDER: "openrouter" (Default) | "mistral"
+  //   OPENROUTER_API_KEY / MISTRAL_API_KEY: der jeweilige Key
+  //   AI_MODEL: z. B. "mistralai/mistral-small-3.1-24b-instruct" (OpenRouter)
+  //             oder "mistral-small-latest" (direkt bei Mistral)
+  AI_PROVIDER: z.enum(["openrouter", "mistral"]).default("openrouter"),
+  OPENROUTER_API_KEY: z.string().default(""),
+  OPENROUTER_BASE_URL: z.string().default("https://openrouter.ai/api/v1"),
+  MISTRAL_API_KEY: z.string().default(""),
+  MISTRAL_BASE_URL: z.string().default("https://api.mistral.ai/v1"),
+  AI_MODEL: z.string().default("mistralai/mistral-small-3.1-24b-instruct"),
+  AI_VISION_MAX_EDGE: z.coerce.number().int().min(256).max(2048).default(1280),
 });
 
 export const env = schema.parse(process.env);

@@ -31,6 +31,7 @@ const VEHICLE_STATUSES = [
   "ABGELEHNT",
 ] as const;
 const DOCUMENT_KINDS = ["FAHRZEUGAUSWEIS", "SERVICEHEFT", "BERICHT", "SONSTIGES"] as const;
+const SELLABILITIES = ["UNBEKANNT", "LEICHT", "PAAR_WOCHEN", "LAENGER"] as const;
 
 const idParams = z.object({ id: z.string().min(1) });
 
@@ -66,6 +67,9 @@ const vehicleFieldsSchema = {
   targetSalePrice: nullablePrice,
   description: nullableText,
   equipment: z.array(z.string().max(80)).optional(),
+  halter: nullableText,
+  leasing: z.coerce.boolean().optional(),
+  sellability: z.enum(SELLABILITIES).optional(),
   as24Url: z.preprocess(
     (v) => (v === "" || v === null ? null : v),
     z.string().url("Ungültige URL").nullable().optional(),
@@ -179,6 +183,9 @@ function serializeVehicleList(v: VehicleListRow) {
     mfkUntil: v.mfkUntil,
     hasServiceBook: v.hasServiceBook,
     targetSalePrice: n(v.targetSalePrice),
+    halter: v.halter,
+    leasing: v.leasing,
+    sellability: v.sellability,
     as24Url: v.as24Url,
     createdAt: v.createdAt,
     updatedAt: v.updatedAt,
@@ -464,6 +471,9 @@ export async function vehicleRoutes(app: FastifyInstance): Promise<void> {
         targetSalePrice: body.targetSalePrice ?? null,
         description: body.description ?? null,
         equipment: body.equipment ?? [],
+        halter: body.halter ?? null,
+        leasing: body.leasing ?? false,
+        sellability: body.sellability ?? "UNBEKANNT",
         as24Url: body.as24Url ?? null,
       },
     });
@@ -494,6 +504,9 @@ export async function vehicleRoutes(app: FastifyInstance): Promise<void> {
     if (body.targetSalePrice !== undefined) data.targetSalePrice = body.targetSalePrice ?? null;
     if (body.hasServiceBook !== undefined) data.hasServiceBook = body.hasServiceBook;
     if (body.equipment !== undefined) data.equipment = body.equipment;
+    if (body.halter !== undefined) data.halter = body.halter ?? null;
+    if (body.leasing !== undefined) data.leasing = body.leasing;
+    if (body.sellability !== undefined) data.sellability = body.sellability;
     // Status hier NICHT setzen: er laeuft ausschliesslich ueber /status,
     // damit statusChangedAt (Standtage) sauber mitgefuehrt wird.
     if (body.status !== undefined) {

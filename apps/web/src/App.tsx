@@ -14,6 +14,7 @@ import Posteingang from "./pages/Posteingang";
 import Profile from "./pages/Profile";
 import Settings from "./pages/Settings";
 import Users from "./pages/Users";
+import SchnellAnlage from "./pages/SchnellAnlage";
 import PublicLayout from "./pages/public/PublicLayout";
 import Landing from "./pages/public/Landing";
 import Ankauf from "./pages/public/Ankauf";
@@ -67,6 +68,7 @@ export default function App() {
         <Route path="datenschutz" element={<Datenschutz />} />
       </Route>
       <Route element={<Protected />}>
+        <Route path="schnell" element={<SchnellAnlage />} />
         <Route path="posteingang" element={<Posteingang />} />
         <Route path="fahrzeuge" element={<Fahrzeuge />} />
         <Route path="fahrzeuge/:id" element={<FahrzeugDetail />} />

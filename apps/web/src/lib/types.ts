@@ -88,6 +88,32 @@ export interface ContactListItem extends Contact {
   inquiryCount: number;
 }
 
+export type Sellability = "UNBEKANNT" | "LEICHT" | "PAAR_WOCHEN" | "LAENGER";
+
+export const SELLABILITY_LABELS: Record<Sellability, string> = {
+  UNBEKANNT: "Unbekannt",
+  LEICHT: "Leicht zu verkaufen",
+  PAAR_WOCHEN: "Steht ein paar Wochen",
+  LAENGER: "Steht länger",
+};
+
+// Antwort der KI-Auslesung des Fahrzeugausweises (POST /ai/extract-ausweis).
+export interface AusweisExtract {
+  chassisNumber: string | null;
+  halter: string | null;
+  make: string | null;
+  model: string | null;
+  variant: string | null;
+  firstRegistration: string | null;
+  color: string | null;
+  fuel: string | null;
+  transmission: string | null;
+  mileageKm: number | null;
+  mfkUntil: string | null;
+  leasing: boolean;
+  confidence: number;
+}
+
 export type VehicleStatus =
   | "ANGEFRAGT"
   | "KALKULATION"
@@ -389,6 +415,9 @@ export interface VehicleBase {
   mfkUntil: string | null;
   hasServiceBook: boolean;
   targetSalePrice: number | null;
+  halter: string | null;
+  leasing: boolean;
+  sellability: Sellability;
   as24Url: string | null;
   createdAt: string;
   updatedAt: string;

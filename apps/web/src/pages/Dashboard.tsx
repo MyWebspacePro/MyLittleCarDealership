@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, Building2, CarFront, Inbox, Settings, ShieldCheck, UserRound, Users } from "lucide-react";
+import { ArrowUpRight, Building2, Camera, CarFront, Inbox, Settings, ShieldCheck, UserRound, Users } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { api } from "../lib/api";
 import { Card, CardHeader, RoleBadge, Spinner } from "../components/ui";
@@ -16,6 +16,7 @@ import {
 } from "../lib/types";
 
 const quickLinks = [
+  { to: "/schnell", label: "Schnell-Anlage", description: "Fahrzeug am Handy erfassen", icon: Camera },
   { to: "/users", label: "Team verwalten", description: "Benutzer, Rollen und Zugänge", icon: Users, adminOnly: true },
   { to: "/settings", label: "Einstellungen", description: "Firma, MWST und Bankdaten", icon: Settings, adminOnly: true },
   { to: "/profile", label: "Mein Profil", description: "Passwort und Konto", icon: UserRound },

@@ -24,6 +24,7 @@ import { publicRoutes } from "./modules/public.routes.js";
 import { emailRoutes } from "./modules/emails.routes.js";
 import { communicationRoutes } from "./modules/communications.routes.js";
 import { mediaRoutes } from "./modules/media.routes.js";
+import { aiRoutes } from "./modules/ai.routes.js";
 
 export async function buildApp() {
   const app = Fastify({
@@ -46,9 +47,9 @@ export async function buildApp() {
   // Foto-/Dokument-Uploads (ein File pro Request; bodyLimit oben deckt 8 MB
   // pro Datei ab). Multipart-Errors (zu gross, falscher Typ) laufen in den
   // zentralen Error-Handler.
-  // Bis zu 9 Dateien pro Upload (Fotos + Ausweis beim Ankauffsformular),
+  // Bis zu 20 Dateien pro Upload (mobile Schnell-Anlage: mehrere Fotos + Ausweis),
   // je max. 8 MB.
-  await app.register(multipart, { limits: { files: 9, fileSize: 8 * 1024 * 1024 } });
+  await app.register(multipart, { limits: { files: 20, fileSize: 8 * 1024 * 1024 } });
 
   const corsOrigins = env.CORS_ORIGINS.split(",")
     .map((o) => o.trim())
@@ -110,6 +111,7 @@ export async function buildApp() {
   await app.register(salesRoutes, { prefix: "/api" });
   await app.register(emailRoutes, { prefix: "/api" });
   await app.register(communicationRoutes, { prefix: "/api" });
+  await app.register(aiRoutes, { prefix: "/api" });
 
   return app;
 }

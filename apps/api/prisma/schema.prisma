@@ -153,7 +153,7 @@ model Contact {
 
 // Lebenszyklus eines Fahrzeugs, von der Ankaufsanfrage bis zum Archiv.
 enum VehicleStatus {
-  ANGEFRAGT     // Erstkontakt, noch nicht bewertet
+  ANGEFRAGT     // Erstkontakt
   KALKULATION   // wird bewertet / kalkuliert
   ANGEBOT       // Ankaufsangebot versendet (bei Eintausch: Verhandlungsphase)
   GEKAUFT       // angekauft, wartet auf Übergabe/Auftragseingang
@@ -162,6 +162,15 @@ enum VehicleStatus {
   VERKAUFT      // verkauft, Abwicklung läuft (Vertrag, Rechnung, Zahlung)
   ABGESCHLOSSEN // vollständig abgewickelt, PDF-Zusammenfassung archiviert
   ABGELEHNT     // Ankauf abgelehnt
+}
+
+// Erfahrungs-Einschätzung des Händlers beim Ankauf, wie schnell das Fahrzeug
+// voraussichtlich verkauft ist (geht in die Preisempfehlung ein).
+enum Sellability {
+  UNBEKANNT
+  LEICHT        // leicht zu verkaufen
+  PAAR_WOCHEN   // steht ein paar Wochen
+  LAENGER       // steht länger
 }
 
 model Vehicle {
@@ -186,6 +195,12 @@ model Vehicle {
   as24Url           String?
   // Sonderausstattungen (geklickt in der Maske, gelistet auf Tafel & Exposé).
   equipment         String[] @default([])
+  // Ankauf am Fahrzeug (mobile Schnell-Anlage): Halter laut Fahrzeugausweis,
+  // Leasing-Status und die Erfahrungs-Einschätzung des Händlers zur
+  // Verkäuflichkeit (Schnellverkauf-Preisfindung, Phase 3).
+  halter            String?
+  leasing           Boolean       @default(false)
+  sellability       Sellability   @default(UNBEKANNT)
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
