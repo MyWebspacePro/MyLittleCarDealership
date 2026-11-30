@@ -262,9 +262,9 @@ export function Modal({
         aria-labelledby={titleId}
         aria-describedby={description ? descId : undefined}
         tabIndex={-1}
-        className={`relative w-full ${wide ? "max-w-4xl" : "max-w-lg"} rounded-2xl border border-slate-200 bg-white shadow-xl`}
+        className={`relative flex max-h-full w-full flex-col overflow-hidden ${wide ? "max-w-4xl" : "max-w-lg"} rounded-2xl border border-slate-200 bg-white shadow-xl`}
       >
-        <div className="flex items-start justify-between border-b border-slate-100 px-5 py-4">
+        <div className="flex shrink-0 items-start justify-between border-b border-slate-100 px-5 py-4">
           <div>
             <h2 id={titleId} className="text-base font-semibold text-slate-900">{title}</h2>
             {description ? <p id={descId} className="mt-0.5 text-xs text-slate-500">{description}</p> : null}
@@ -278,7 +278,7 @@ export function Modal({
             <X size={18} />
           </button>
         </div>
-        <div className="px-5 py-4">{children}</div>
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
       </div>
     </div>
   );
