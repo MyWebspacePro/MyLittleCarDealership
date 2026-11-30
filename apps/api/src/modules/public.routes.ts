@@ -1,3 +1,4 @@
+import { BodyStyle } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
@@ -61,6 +62,8 @@ export async function publicRoutes(app: FastifyInstance): Promise<void> {
     sellerEmail: z.string().trim().max(200).pipe(z.email().or(z.literal(""))).optional(),
     make: z.string().trim().min(1).max(60),
     model: z.string().trim().min(1).max(60),
+    bodyStyle: z.enum(BodyStyle).optional(),
+    doorCount: z.enum(["2", "3", "4", "5", "6"]).transform(Number).optional(),
     variant: z.string().trim().max(120).optional(),
     mileageKm: z.coerce.number().int().min(0).max(2_000_000).optional(),
     year: z.coerce.number().int().min(1950).max(new Date().getFullYear() + 1).optional(),
@@ -71,7 +74,7 @@ export async function publicRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.post("/public/leads", { config: { rateLimit: { max: 5, timeWindow: "1 hour" } } }, async (req, reply) => {
-    const parts = req.parts({ limits: { files: 9, fields: 12, fieldSize: 16 * 1024, parts: 22 } });
+    const parts = req.parts({ limits: { files: 9, fields: 14, fieldSize: 16 * 1024, parts: 24 } });
     const fields: Record<string, string> = Object.create(null);
     const photos: { buffer: Buffer; mimetype: string; filename: string }[] = [];
     let ausweis: { buffer: Buffer; mimetype: string; filename: string } | null = null;
@@ -127,6 +130,8 @@ export async function publicRoutes(app: FastifyInstance): Promise<void> {
         make: body.make,
         model: body.model,
         variant: body.variant || null,
+        bodyStyle: body.bodyStyle,
+        doorCount: body.doorCount,
         mileageKm: body.mileageKm ?? null,
         year: body.year ?? null,
         askingPrice: body.askingPrice ?? null,

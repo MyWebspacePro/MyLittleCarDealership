@@ -1,3 +1,4 @@
+import { BODY_STYLE_LABELS } from "../lib/types";
 import { VehicleSelect } from "../components/VehicleSelect";
 import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
@@ -485,6 +486,8 @@ export default function Posteingang() {
                   <p className="mt-1.5 font-semibold text-slate-900">{lead.sellerName ?? "Unbekannter Verkäufer"}</p>
                   <p className="text-sm text-slate-600">
                     {[lead.make, lead.model, lead.variant].filter(Boolean).join(" ") || "Fahrzeug noch offen"}
+                    {lead.bodyStyle ? ` · ${BODY_STYLE_LABELS[lead.bodyStyle]}` : ""}
+                    {lead.doorCount ? ` · ${lead.doorCount} Türen` : ""}
                     {lead.mileageKm ? ` · ${lead.mileageKm.toLocaleString("de-CH")} km` : ""}
                     {lead.year ? ` · EZ ${lead.year}` : ""}
                     {lead.askingPrice != null ? ` · Wunsch ${chf(lead.askingPrice)}` : ""}

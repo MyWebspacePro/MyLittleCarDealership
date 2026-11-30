@@ -420,6 +420,8 @@ export interface VehicleDocument {
 }
 
 export interface VehicleBase {
+  bodyStyle?: keyof typeof BODY_STYLE_LABELS | null;
+  doorCount?: number | null;
   id: string;
   status: VehicleStatus;
   statusChangedAt: string;
@@ -563,6 +565,8 @@ export interface LeadFile {
 }
 
 export interface PurchaseLead {
+  bodyStyle?: keyof typeof BODY_STYLE_LABELS | null;
+  doorCount?: number | null;
   id: string;
   status: LeadStatus;
   channel: PurchaseChannel;
@@ -944,3 +948,18 @@ export interface ContactDetail extends Contact {
   invoices: CustomerInvoiceInfo[];
   payments: CustomerPaymentInfo[];
 }
+
+
+export const BODY_STYLE_LABELS = {
+  KOMBI: "Kombi",
+  LIMOUSINE: "Limousine",
+  COUPE: "Coupé",
+  CABRIO: "Cabrio / Roadster",
+  KLEINWAGEN: "Kleinwagen",
+  SCHRAEGHECK: "Schrägheck",
+  SUV: "SUV / Geländewagen",
+  VAN: "Van / Minivan",
+  PICKUP: "Pick-up",
+  KASTENWAGEN: "Kastenwagen",
+  SONSTIGE: "Andere Karosserieform",
+} as const;

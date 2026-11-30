@@ -1,3 +1,5 @@
+import { BODY_STYLE_LABELS } from "../../lib/types";
+import { Field, Select } from "../../components/ui";
 import { VehicleSelect } from "../../components/VehicleSelect";
 import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -21,6 +23,8 @@ export default function Ankauf() {
     make: "",
     model: "",
     variant: "",
+    bodyStyle: "",
+    doorCount: "",
     year: "",
     mileageKm: "",
     askingPrice: "",
@@ -59,6 +63,8 @@ export default function Ankauf() {
       if (form.sellerEmail) body.append("sellerEmail", form.sellerEmail);
       body.append("make", form.make);
       body.append("model", form.model);
+      if (form.bodyStyle) body.append("bodyStyle", form.bodyStyle);
+      if (form.doorCount) body.append("doorCount", form.doorCount);
       if (form.variant) body.append("variant", form.variant);
       if (form.year) body.append("year", form.year);
       if (form.mileageKm) body.append("mileageKm", form.mileageKm);
@@ -129,6 +135,18 @@ export default function Ankauf() {
             <span className="mb-1 block font-medium text-slate-700">Typ / Ausstattung</span>
             <input value={form.variant} onChange={set("variant")} placeholder="1.5 eTSI Life" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           </label>
+          <Field label="Karosserieform">
+            <Select value={form.bodyStyle} onChange={set("bodyStyle")}>
+              <option value="">Keine Angabe</option>
+              {Object.entries(BODY_STYLE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </Select>
+          </Field>
+          <Field label="Anzahl Türen">
+            <Select value={form.doorCount} onChange={set("doorCount")}>
+              <option value="">Keine Angabe</option>
+              {[2, 3, 4, 5, 6].map((count) => <option key={count}>{count}</option>)}
+            </Select>
+          </Field>
           <label className="text-sm">
             <span className="mb-1 block font-medium text-slate-700">Jahrgang (EZ)</span>
             <input type="number" min={1950} max={new Date().getFullYear() + 1} value={form.year} onChange={set("year")} placeholder="2021" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />

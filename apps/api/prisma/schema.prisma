@@ -202,7 +202,23 @@ model PriceComp {
   @@index([vehicleId])
 }
 
+enum BodyStyle {
+  KOMBI
+  LIMOUSINE
+  COUPE
+  CABRIO
+  KLEINWAGEN
+  SCHRAEGHECK
+  SUV
+  VAN
+  PICKUP
+  KASTENWAGEN
+  SONSTIGE
+}
+
 model Vehicle {
+  bodyStyle BodyStyle?
+  doorCount Int?
   id                String        @id @default(cuid())
   status            VehicleStatus @default(ANGEFRAGT)
   // Seit wann liegt das Fahrzeug im aktuellen Status (Standtage)?
@@ -667,6 +683,8 @@ enum LeadFileKind {
 }
 
 model PurchaseLead {
+  bodyStyle BodyStyle?
+  doorCount Int?
   id          String     @id @default(cuid())
   status      LeadStatus @default(NEU)
   channel     PurchaseChannel @default(WEBFORM)

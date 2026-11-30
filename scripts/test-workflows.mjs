@@ -93,7 +93,7 @@ assert.equal(company.qrIban,undefined);
 
 const publicLead = (photo) => {
   const form=new FormData();
-  for(const [k,v] of Object.entries({sellerName:'QA Verkäufer '+run,sellerPhone:'079 555 00 00',sellerEmail:run+'@example.test',make:'QA',model:'Öffentlich '+run,message:'Private Testnotiz '+run,consent:'true'})) form.append(k,v);
+  for(const [k,v] of Object.entries({sellerName:'QA Verkäufer '+run,sellerPhone:'079 555 00 00',sellerEmail:run+'@example.test',make:'QA',model:'Öffentlich '+run,bodyStyle:'KOMBI',doorCount:'5',message:'Private Testnotiz '+run,consent:'true'})) form.append(k,v);
   form.append('photos',photo,'fahrzeug.png');
   return form;
 };
@@ -111,6 +111,8 @@ assert.deepEqual(conversions.map((r)=>r.status).sort(),[201,409]);
 const {vehicleId:leadVehicle} = await conversions.find((r) => r.ok).json();
 let detail = await json('GET','/api/vehicles/'+leadVehicle,200,auth());
 assert.equal(detail.description,null);
+assert.equal(detail.bodyStyle, "KOMBI");
+assert.equal(detail.doorCount, 5);
 const photo = detail.photos[0].filename;
 await check('GET','/uploads/photos/'+photo,404);
 await check('GET','/api/photos/'+photo,401);

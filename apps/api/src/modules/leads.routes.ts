@@ -301,6 +301,8 @@ export async function leadRoutes(app: FastifyInstance): Promise<void> {
           make: body.vehicle.make.trim(),
           model: body.vehicle.model.trim(),
           variant: body.vehicle.variant?.trim() || lead.variant,
+          bodyStyle: lead.bodyStyle,
+          doorCount: lead.doorCount,
           chassisNumber: body.vehicle.chassisNumber?.trim() || null,
           firstRegistration: body.vehicle.firstRegistration ?? (lead.year ? new Date(lead.year, 0, 1) : null),
           mileageKm: body.vehicle.mileageKm ?? lead.mileageKm,

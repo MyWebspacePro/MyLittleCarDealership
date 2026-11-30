@@ -174,6 +174,8 @@ function serializeVehicleList(v: VehicleListRow) {
     make: v.make,
     model: v.model,
     variant: v.variant,
+    bodyStyle: v.bodyStyle,
+    doorCount: v.doorCount,
     chassisNumber: v.chassisNumber,
     firstRegistration: v.firstRegistration,
     mileageKm: v.mileageKm,

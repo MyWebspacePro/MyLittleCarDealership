@@ -1,3 +1,4 @@
+import { BODY_STYLE_LABELS } from "../lib/types";
 import { VehicleSelect } from "../components/VehicleSelect";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -1222,6 +1223,14 @@ export default function FahrzeugDetail() {
               <div>
                 <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Zielverkaufspreis</dt>
                 <dd className="text-slate-800">{chf(vehicle.targetSalePrice)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Karosserieform</dt>
+                <dd className="text-slate-800">{vehicle.bodyStyle ? BODY_STYLE_LABELS[vehicle.bodyStyle] : "–"}</dd>
+              </div>
+              <div>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Anzahl Türen</dt>
+                <dd className="text-slate-800">{vehicle.doorCount ?? "–"}</dd>
               </div>
             </dl>
             {vehicle.description ? (
