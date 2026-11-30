@@ -119,7 +119,7 @@ export default function Ankauf() {
           <input ref={honeypotRef} name="company" tabIndex={-1} autoComplete="off" className="hidden" aria-hidden="true" />
           <label className="text-sm">
             <span className="mb-1 block font-medium text-slate-700">Marke *</span>
-            <VehicleSelect field="make" required value={form.make} onChange={set("make")} />
+            <VehicleSelect field="make" aria-label="Marke *" required value={form.make} onChange={set("make")} />
           </label>
           <label className="text-sm">
             <span className="mb-1 block font-medium text-slate-700">Modell *</span>
