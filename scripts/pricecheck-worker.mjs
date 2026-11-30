@@ -109,13 +109,14 @@ function buildAutoscoutUrl(v) {
  * damit eine einmal gelöste Herausforderung erhalten bleibt.
  */
 function gotoWithFallback(url) {
+  // Modus (headless/headed) wird beim `open` gesetzt (goto kennt es nicht).
   // Zuerst headed (wie ein Mensch); scheitert das (z. B. kein Display auf dem
   // Server), fallback auf headless mit derselben persistenten Session.
   const modes = HEADLESS ? [true] : [false, true];
   let lastErr;
   for (const headless of modes) {
     try {
-      execFileSync(BROWSER4, ["-s", SESSION, "goto", url, headless ? "--headless" : "--headed"], {
+      execFileSync(BROWSER4, ["-s", SESSION, "open", headless ? "--headless" : "--headed", url], {
         stdio: "ignore",
         timeout: 120_000,
       });
@@ -124,7 +125,7 @@ function gotoWithFallback(url) {
       lastErr = err;
     }
   }
-  throw lastErr ?? new Error("browser4 goto fehlgeschlagen.");
+  throw lastErr ?? new Error("browser4 open fehlgeschlagen.");
 }
 
 function runBrowser4(url) {

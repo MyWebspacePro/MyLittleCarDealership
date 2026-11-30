@@ -41,7 +41,7 @@ After=docker.service
 [Service]
 Type=simple
 WorkingDirectory=/opt/mylittlecardealership/scripts
-ExecStart=/usr/bin/node /opt/mylittlecardealership/scripts/pricecheck-worker.mjs
+ExecStart=/usr/bin/xvfb-run -a /usr/bin/node /opt/mylittlecardealership/scripts/pricecheck-worker.mjs
 Restart=always
 RestartSec=10
 
