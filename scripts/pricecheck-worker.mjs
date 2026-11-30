@@ -41,8 +41,12 @@ const CONTAINER = process.env.API_CONTAINER || "mylittlecardealership-api-1";
 const HEADLESS = process.env.BROWSER4_HEADLESS === "1";
 // Benannte, persistente Session: gelöste Cloudflare-Challenge bleibt ~12h erhalten.
 const SESSION = process.env.BROWSER4_SESSION || "mld";
-// Verweildauer nach dem Laden (Cloudflare-JS-Challenge braucht ein paar Sekunden).
-const SETTLE_SECONDS = Number(process.env.BROWSER4_SETTLE_SECONDS || 9);
+// Verweildauer nach dem Laden, dann pollen bis echte Inhalte da sind.
+// "Verification successful. Waiting for …" ist ein Übergangszustand — die
+// Inserate erscheinen erst nach weiteren Sekunden.
+const SETTLE_SECONDS = Number(process.env.BROWSER4_SETTLE_SECONDS || 12);
+const POLL_TRIES = Number(process.env.BROWSER4_POLL_TRIES || 8);
+const POLL_GAP_SECONDS = Number(process.env.BROWSER4_POLL_GAP_SECONDS || 8);
 const INTERVAL_MS = Number(process.env.INTERVAL_MINUTES || 60) * 60_000;
 
 if (!TOKEN) {
@@ -128,11 +132,20 @@ function gotoWithFallback(url) {
   throw lastErr ?? new Error("browser4 open fehlgeschlagen.");
 }
 
-function runBrowser4(url) {
-  gotoWithFallback(url);
-  // Verweildauer: Cloudflare/JS braucht Zeit, bis der Inhalt da ist.
-  execFileSync("sleep", [String(SETTLE_SECONDS)], { timeout: (SETTLE_SECONDS + 5) * 1000 });
-  // Extraktion: scrape (markdown) mit Fallbacks.
+/** Übergangs-/Challenge-Seiten erkennen (noch nicht die echten Inserate). */
+function isChallengePage(text) {
+  const t = text.toLowerCase();
+  return (
+    t.includes("just a moment") ||
+    t.includes("not a robot") ||
+    t.includes("waiting for") ||
+    t.includes("enable javascript and cookies") ||
+    t.includes("cf-chl") ||
+    t.length < 200
+  );
+}
+
+function scrapeOnce() {
   const attempts = [
     ["-s", SESSION, "scrape", "--formats", "markdown"],
     ["-s", SESSION, "htmlsnapshot", "get", "all", "text", "body"],
@@ -145,7 +158,21 @@ function runBrowser4(url) {
       /* nächstes Format versuchen */
     }
   }
-  throw new Error("browser4 konnte den Seiteninhalt nicht liefern.");
+  return "";
+}
+
+function runBrowser4(url) {
+  gotoWithFallback(url);
+  // Erste Verweildauer, dann pollen: "Verification successful. Waiting …" ist
+  // ein Übergangszustand; die Inserate erscheinen erst nach weiteren Sekunden.
+  execFileSync("sleep", [String(SETTLE_SECONDS)], { timeout: (SETTLE_SECONDS + 5) * 1000 });
+  let text = scrapeOnce();
+  for (let i = 0; i < POLL_TRIES && isChallengePage(text); i++) {
+    execFileSync("sleep", [String(POLL_GAP_SECONDS)], { timeout: (POLL_GAP_SECONDS + 5) * 1000 });
+    text = scrapeOnce();
+  }
+  if (!text) throw new Error("browser4 konnte den Seiteninhalt nicht liefern.");
+  return text;
 }
 
 /**
