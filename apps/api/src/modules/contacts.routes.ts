@@ -29,7 +29,7 @@ function serialize<T extends { type: "PRIVAT" | "FIRMA"; firstName: string | nul
 
 const contactCreateSchema = z.object({
   type: z.enum(["PRIVAT", "FIRMA"]).default("PRIVAT"),
-  salutation: z.enum(["FRAU", "HERR"]).nullish(),
+  salutation: z.preprocess((value) => value === "" ? null : value, z.enum(["FRAU", "HERR"]).nullish()),
   firstName: z.string().max(80).optional(),
   lastName: z.string().max(80).optional(),
   companyName: z.string().max(160).optional(),
