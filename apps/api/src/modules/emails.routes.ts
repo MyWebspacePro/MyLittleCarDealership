@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -15,6 +15,7 @@ import {
   isSafeFilename,
   mimeForFilename,
   saveUpload,
+  withUploadCleanup,
 } from "../lib/uploads.js";
 import { contactDisplayName } from "./contacts.routes.js";
 
@@ -104,7 +105,8 @@ export async function emailRoutes(app: FastifyInstance): Promise<void> {
   // Als gelesen markieren (verschwindet aus der "NEU"-Fokusliste).
   app.put("/emails/:id/seen", { preHandler: authGuard }, async (req, reply) => {
     const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
-    const email = await prisma.emailLog.update({ where: { id }, data: { status: "GESEHEN" }, include: emailInclude });
+    await prisma.emailLog.updateMany({ where: { id, status: "NEU" }, data: { status: "GESEHEN" } });
+    const email = await prisma.emailLog.findUniqueOrThrow({ where: { id }, include: emailInclude });
     await audit(req.user!.id, "EMAIL_SEEN", "EmailLog", id);
     return serialize(email);
   });
@@ -121,39 +123,45 @@ export async function emailRoutes(app: FastifyInstance): Promise<void> {
       email.contact && email.contactId
         ? contactDisplayName(email.contact)
         : email.fromName ?? email.fromEmail;
-    const lead = await prisma.purchaseLead.create({
-      data: {
-        status: "NEU",
-        channel: "EMAIL",
-        sellerName,
-        sellerEmail: email.fromEmail || null,
-        message: [email.subject ? `Betreff: ${email.subject}` : null, email.body].filter(Boolean).join("\n\n").slice(0, 8000) || null,
-      },
-    });
-
-    // Anhänge physisch in die Lead-Ordner kopieren (Lead-Dateien sind je
-    // nach Art öffentlich aus /uploads/leads/… ausgeliefert).
-    for (const filename of email.attachments) {
-      if (!isSafeFilename(filename)) continue;
-      const full = path.join(EMAIL_ATTACHMENTS_DIR, filename);
-      const buffer = await readFile(full).catch(() => null);
-      if (!buffer) continue;
-      const mime = mimeForFilename(filename) ?? "application/octet-stream";
-      const kind = mime.startsWith("image/") ? "FOTO" : "SONSTIGES";
-      const newFilename = await saveUpload(kind === "FOTO" ? LEADS_PHOTOS_DIR : LEADS_DOCS_DIR, buffer, mime);
-      await prisma.leadFile.create({
-        data: { leadId: lead.id, kind, filename: newFilename, originalName: filename },
+    const result = await withUploadCleanup((track) => prisma.$transaction(async (tx) => {
+      const claimed = await tx.emailLog.updateMany({ where: { id, status: { not: "ZUGEORDNET" } }, data: { status: "ZUGEORDNET" } });
+      if (!claimed.count) return null;
+      const lead = await tx.purchaseLead.create({
+        data: {
+          status: "NEU",
+          channel: "EMAIL",
+          sellerName,
+          sellerEmail: email.fromEmail || null,
+          message: [email.subject ? `Betreff: ${email.subject}` : null, email.body].filter(Boolean).join("\n\n").slice(0, 8000) || null,
+        },
       });
-    }
-    const updated = await prisma.emailLog.update({ where: { id }, data: { status: "ZUGEORDNET" }, include: emailInclude });
-    await audit(req.user!.id, "EMAIL_CONVERT", "PurchaseLead", lead.id, { emailId: id });
-    return { lead, email: serialize(updated) };
+
+      // Anhänge in den geschützten Lead-Ordner kopieren.
+      for (const filename of email.attachments) {
+        if (!isSafeFilename(filename)) continue;
+        const full = path.join(EMAIL_ATTACHMENTS_DIR, filename);
+        const buffer = await readFile(full).catch(() => null);
+        if (!buffer) continue;
+        const mime = mimeForFilename(filename) ?? "application/octet-stream";
+        const kind = mime.startsWith("image/") ? "FOTO" : "SONSTIGES";
+        const dir = kind === "FOTO" ? LEADS_PHOTOS_DIR : LEADS_DOCS_DIR;
+        const newFilename = track(dir, await saveUpload(dir, buffer, mime));
+        await tx.leadFile.create({
+          data: { leadId: lead.id, kind, filename: newFilename, originalName: filename },
+        });
+      }
+      return { lead, email: serialize({ ...email, status: "ZUGEORDNET" }) };
+    }));
+    if (!result) return reply.code(409).send({ error: "Diese E-Mail ist bereits zugeordnet." });
+    await audit(req.user!.id, "EMAIL_CONVERT", "PurchaseLead", result.lead.id, { emailId: id });
+    return result;
   });
 
   // E-Mail-Eintrag löschen (z. B. Spam).
   app.delete("/emails/:id", { preHandler: authGuard }, async (req, reply) => {
     const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
-    await prisma.emailLog.delete({ where: { id } });
+    const deleted = await prisma.emailLog.delete({ where: { id } });
+    await Promise.allSettled(deleted.attachments.filter(isSafeFilename).map((name) => unlink(path.join(EMAIL_ATTACHMENTS_DIR, name))));
     await audit(req.user!.id, "DELETE", "EmailLog", id);
     return reply.code(204).send();
   });

@@ -55,6 +55,7 @@ async function chat(messages: ChatMessage[], opts: { temperature?: number; maxTo
   const cfg = providerConfig();
   const res = await fetch(`${cfg.baseUrl}/chat/completions`, {
     method: "POST",
+    signal: AbortSignal.timeout(45_000),
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${cfg.apiKey}`,
@@ -68,8 +69,8 @@ async function chat(messages: ChatMessage[], opts: { temperature?: number; maxTo
     }),
   });
   if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new AIError(`KI-Anbieter-Fehler (${res.status}): ${detail.slice(0, 300)}`, 502);
+    await res.body?.cancel().catch(() => {});
+    throw new AIError(`KI-Anbieter-Fehler (${res.status}).`, 502);
   }
   const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
   const content = data.choices?.[0]?.message?.content;

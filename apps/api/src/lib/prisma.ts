@@ -4,16 +4,14 @@ import { PrismaClient } from "@prisma/client";
 // Zentral beim Lesen gekürzt (Result-Extension greift auch bei verschachtelten
 // Includes), damit Liste, Detail, Börse, Kalender, PDFs und E-Mails
 // konsistent "VW" zeigen. Gespeichert wird unverändert der echte Name.
-const MAKE_SHORT: Record<string, string> = {
-  Volkswagen: "VW",
-};
-
 // Eine Instanz pro Prozess. Bei jedem Import neu anzulegen wuerde in Tests und
 // in der Watch-Pipeline unzaehlige Verbindungspools aufmachen.
 export const prisma = new PrismaClient().$extends({
   result: {
     vehicle: {
-      make: { compute: (v) => MAKE_SHORT[v.make] ?? v.make },
+      make: { compute: (v) => v.make === "Volkswagen" ? "VW" : v.make },
     },
   },
 });
+
+export type TransactionClient = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];

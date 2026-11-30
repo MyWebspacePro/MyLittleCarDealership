@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { prisma } from "../lib/prisma.js";
+import { prisma, type TransactionClient } from "../lib/prisma.js";
 import { audit } from "../lib/audit.js";
 import { authGuard } from "../plugins/auth.js";
 import { contactDisplayName } from "./contacts.routes.js";
@@ -16,7 +16,7 @@ const idParams = z.object({ id: z.string().min(1) });
 
 const nullablePrice = z.preprocess(
   (v) => (v === "" || v === null ? null : v),
-  z.coerce.number().min(0).nullable().optional(),
+  z.coerce.number().min(0).max(9_999_999_999.99).multipleOf(0.01).nullable().optional(),
 );
 const nullableDate = z.preprocess(
   (v) => (v === "" || v === null ? null : v),
@@ -29,8 +29,8 @@ const nullableText = z.preprocess(
 
 const valuationItemSchema = z.object({
   kind: z.enum(VALUATION_KINDS),
-  description: z.string().min(1).max(200),
-  amount: z.coerce.number().min(0),
+  description: z.string().trim().min(1).max(200),
+  amount: z.coerce.number().min(0).max(99_999_999.99).multipleOf(0.01),
 });
 
 const purchaseCreateSchema = z.object({
@@ -54,7 +54,7 @@ const purchaseUpdateSchema = z.object({
   paymentDueDate: nullableDate,
   purchasedAt: nullableDate,
   notes: nullableText,
-  valuationItems: z.array(valuationItemSchema).optional(),
+  valuationItems: z.array(valuationItemSchema).max(100).optional(),
 });
 
 type PurchaseWithItems = {
@@ -101,8 +101,8 @@ function serializePurchase(d: PurchaseWithItems) {
  * Ankaufs-Empfehlung: Zielverkaufspreis (AS24-Vergleich) minus erwartete
  * Kalkulationskosten minus Zielgewinn. Ohne Zielverkaufspreis keine Empfehlung.
  */
-async function computeRecommendedPrice(dealId: string): Promise<number | null> {
-  const deal = await prisma.purchaseDeal.findUnique({
+async function computeRecommendedPrice(tx: TransactionClient, dealId: string): Promise<number | null> {
+  const deal = await tx.purchaseDeal.findUnique({
     where: { id: dealId },
     include: { valuationItems: true },
   });
@@ -112,7 +112,7 @@ async function computeRecommendedPrice(dealId: string): Promise<number | null> {
   if (deal.targetProfit != null) {
     targetProfit = Number(deal.targetProfit);
   } else {
-    const setting = await prisma.setting.findUnique({ where: { id: 1 } });
+    const setting = await tx.setting.findUnique({ where: { id: 1 } });
     targetProfit = Number(setting?.targetProfitDefault ?? 0);
   }
   return Math.max(0, Math.round(Number(deal.estimatedSalePrice) - costs - targetProfit));
@@ -120,7 +120,7 @@ async function computeRecommendedPrice(dealId: string): Promise<number | null> {
 
 // Fahrzeug-Status nur nach vorne schieben, nie zurück (z. B. nicht aus
 // AUFBEREITUNG wieder auf GEKAUFT).
-const PIPELINE_BEFORE_PURCHASE = ["ANGEFRAGT", "KALKULATION", "ANGEBOT", "GEKAUFT"];
+const PIPELINE_BEFORE_PURCHASE = ["ANGEFRAGT", "KALKULATION", "ANGEBOT"] as const;
 
 // Kalkulationsart -> Auftragstyp -> sinnvoller Standard-Anbieter.
 const VALUATION_TO_WORK_ORDER: Record<
@@ -139,15 +139,15 @@ const VALUATION_TO_WORK_ORDER: Record<
  * Aufbereitung → Aufbereiter, Sonstiges → extern) — die Schritte für die
  * Aufbereitung sind damit direkt eingeleitet.
  */
-async function seedWorkOrdersFromValuation(vehicleId: string): Promise<void> {
-  const existing = await prisma.workOrder.count({ where: { vehicleId } });
+async function seedWorkOrdersFromValuation(tx: TransactionClient, vehicleId: string): Promise<void> {
+  const existing = await tx.workOrder.count({ where: { vehicleId } });
   if (existing > 0) return; // nie duplizieren
-  const deal = await prisma.purchaseDeal.findUnique({
+  const deal = await tx.purchaseDeal.findUnique({
     where: { vehicleId },
     include: { valuationItems: true },
   });
   if (!deal || !deal.valuationItems.length) return;
-  await prisma.workOrder.createMany({
+  await tx.workOrder.createMany({
     data: deal.valuationItems.map((item) => {
       const map = VALUATION_TO_WORK_ORDER[item.kind] ?? { type: "SONSTIGES", providerType: "EXTERN" };
       return {
@@ -161,13 +161,12 @@ async function seedWorkOrdersFromValuation(vehicleId: string): Promise<void> {
   });
 }
 
-async function syncVehicleStatus(vehicleId: string, dealStatus: string): Promise<void> {
-  const vehicle = await prisma.vehicle.findUnique({ where: { id: vehicleId }, select: { status: true } });
-  if (!vehicle || !PIPELINE_BEFORE_PURCHASE.includes(vehicle.status)) return;
+async function syncVehicleStatus(tx: TransactionClient, vehicleId: string, dealStatus: string): Promise<void> {
   const target = dealStatus === "ABGESCHLOSSEN" ? "GEKAUFT" : dealStatus === "ABGELEHNT" ? "ABGELEHNT" : null;
-  if (target && vehicle.status !== target) {
-    await prisma.vehicle.update({ where: { id: vehicleId }, data: { status: target, statusChangedAt: new Date() } });
-  }
+  if (target) await tx.vehicle.updateMany({
+    where: { id: vehicleId, status: { in: [...PIPELINE_BEFORE_PURCHASE] } },
+    data: { status: target, statusChangedAt: new Date() },
+  });
 }
 
 export async function purchaseRoutes(app: FastifyInstance): Promise<void> {
@@ -182,28 +181,25 @@ export async function purchaseRoutes(app: FastifyInstance): Promise<void> {
     if (body.sellerId && !(await prisma.contact.findUnique({ where: { id: body.sellerId } }))) {
       return reply.code(400).send({ error: "Verkäufer-Kontakt nicht gefunden" });
     }
-    const deal = await prisma.purchaseDeal.create({
-      data: {
-        vehicleId: id,
-        sellerId: body.sellerId ?? null,
-        channel: body.channel,
-        paymentMethod: body.paymentMethod,
-        purchasePrice: body.purchasePrice ?? null,
-        estimatedSalePrice: body.estimatedSalePrice ?? null,
-        targetProfit: body.targetProfit ?? null,
-        notes: body.notes ?? null,
-      },
-      include: { valuationItems: true, seller: true, vehicle: { select: { id: true, make: true, model: true, variant: true, status: true } } },
+    const fresh = await prisma.$transaction(async (tx) => {
+      await tx.vehicle.updateMany({ where: { id, status: "ANGEFRAGT" }, data: { status: "KALKULATION", statusChangedAt: new Date() } });
+      const deal = await tx.purchaseDeal.create({
+        data: {
+          vehicleId: id,
+          sellerId: body.sellerId ?? null,
+          channel: body.channel,
+          paymentMethod: body.paymentMethod,
+          purchasePrice: body.purchasePrice ?? null,
+          estimatedSalePrice: body.estimatedSalePrice ?? null,
+          targetProfit: body.targetProfit ?? null,
+          notes: body.notes ?? null,
+        },
+        include: { valuationItems: true, seller: true, vehicle: { select: { id: true, make: true, model: true, variant: true, status: true } } },
+      });
+      const recommendedPrice = await computeRecommendedPrice(tx, deal.id);
+      return tx.purchaseDeal.update({ where: { id: deal.id }, data: { recommendedPrice }, include: { valuationItems: true, seller: true, vehicle: { select: { id: true, make: true, model: true, variant: true, status: true } } } });
     });
-    // Automatik: Sobald kalkuliert wird, verlässt das Fahrzeug "Angefragt".
-    if (vehicle.status === "ANGEFRAGT") {
-      await prisma.vehicle.update({ where: { id }, data: { status: "KALKULATION", statusChangedAt: new Date() } });
-    }
-    const recommendedPrice = await computeRecommendedPrice(deal.id);
-    const fresh = recommendedPrice == null
-      ? deal
-      : await prisma.purchaseDeal.update({ where: { id: deal.id }, data: { recommendedPrice }, include: { valuationItems: true, seller: true, vehicle: { select: { id: true, make: true, model: true, variant: true, status: true } } } });
-    await audit(req.user!.id, "CREATE", "PurchaseDeal", deal.id, { vehicleId: id });
+    await audit(req.user!.id, "CREATE", "PurchaseDeal", fresh.id, { vehicleId: id });
     return reply.code(201).send(serializePurchase(fresh));
   });
 
@@ -233,39 +229,40 @@ export async function purchaseRoutes(app: FastifyInstance): Promise<void> {
       data.purchasedAt = body.purchasedAt ?? null;
     }
 
-    if (body.valuationItems !== undefined) {
-      await prisma.valuationItem.deleteMany({ where: { purchaseDealId: id } });
-      if (body.valuationItems.length) {
-        await prisma.valuationItem.createMany({
-          data: body.valuationItems.map((item) => ({
-            purchaseDealId: id,
-            kind: item.kind,
-            description: item.description.trim(),
-            amount: item.amount,
-          })),
-        });
-      }
+    if (body.status === "ABGESCHLOSSEN" && (body.purchasePrice === undefined ? existing.purchasePrice : body.purchasePrice) == null) {
+      return reply.code(400).send({ error: "Vor dem Abschluss einen Ankaufspreis erfassen." });
     }
+    const fresh = await prisma.$transaction(async (tx) => {
+      if (body.valuationItems !== undefined) {
+        await tx.valuationItem.deleteMany({ where: { purchaseDealId: id } });
+        if (body.valuationItems.length) {
+          await tx.valuationItem.createMany({
+            data: body.valuationItems.map((item) => ({
+              purchaseDealId: id,
+              kind: item.kind,
+              description: item.description.trim(),
+              amount: item.amount,
+            })),
+          });
+        }
+      }
 
-    const deal = await prisma.purchaseDeal.update({
-      where: { id },
-      data,
-      include: { valuationItems: { orderBy: { id: "asc" } }, seller: true, vehicle: { select: { id: true, make: true, model: true, variant: true, status: true } } },
-    });
-    const recommendedPrice = await computeRecommendedPrice(id);
-    await prisma.purchaseDeal.update({ where: { id }, data: { recommendedPrice } });
-    if (body.status !== undefined) {
-      await syncVehicleStatus(deal.vehicleId, body.status);
-      if (body.status === "ABGESCHLOSSEN" && existing.status !== "ABGESCHLOSSEN") {
-        await seedWorkOrdersFromValuation(deal.vehicleId);
+      const deal = await tx.purchaseDeal.update({ where: { id, updatedAt: existing.updatedAt }, data, select: { id: true, vehicleId: true } });
+      const recommendedPrice = await computeRecommendedPrice(tx, id);
+      await tx.purchaseDeal.update({ where: { id }, data: { recommendedPrice } });
+      if (body.status !== undefined) {
+        await syncVehicleStatus(tx, deal.vehicleId, body.status);
+        if (body.status === "ABGESCHLOSSEN" && existing.status !== "ABGESCHLOSSEN") {
+          await seedWorkOrdersFromValuation(tx, deal.vehicleId);
+        }
       }
-    }
+      return tx.purchaseDeal.findUniqueOrThrow({
+        where: { id },
+        include: { valuationItems: { orderBy: { id: "asc" } }, seller: true, vehicle: { select: { id: true, make: true, model: true, variant: true, status: true } } },
+      });
+    }, { isolationLevel: "Serializable" });
     await audit(req.user!.id, "UPDATE", "PurchaseDeal", id, { fields: Object.keys(data), items: body.valuationItems?.length });
 
-    const fresh = await prisma.purchaseDeal.findUnique({
-      where: { id },
-      include: { valuationItems: { orderBy: { id: "asc" } }, seller: true, vehicle: { select: { id: true, make: true, model: true, variant: true, status: true } } },
-    });
-    return serializePurchase(fresh!);
+    return serializePurchase(fresh);
   });
 }

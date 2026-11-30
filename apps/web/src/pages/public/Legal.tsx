@@ -1,8 +1,25 @@
-// Impressum & Datenschutzerklärung (Phase F). Platzhalter für die
-// Stammdaten — der Händler ergänzt Name/Adresse/UID in den Einstellungen
-// bzw. lässt den Text durch seine eigene Fassung ersetzen.
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../../lib/api";
+
+interface PublicCompany {
+  companyName: string;
+  addressLine: string;
+  zip: string;
+  city: string;
+  phone: string;
+  email: string;
+  vatNumber: string;
+}
+
+function usePublicCompany() {
+  return useQuery({
+    queryKey: ["public-company"],
+    queryFn: () => api<PublicCompany | null>("/public/company"),
+  });
+}
 
 export function Impressum() {
+  const { data: company, isPending } = usePublicCompany();
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       <h1 className="text-2xl font-semibold text-slate-900">Impressum</h1>
@@ -10,25 +27,24 @@ export function Impressum() {
         <div>
           <h2 className="font-semibold text-slate-900">Verantwortlich</h2>
           <p>
-            MyLittleCarDealership (Betriebsname)<br />
-            Musterstrasse 1<br />
-            8200 Schaffhausen<br />
-            Schweiz
+            {company?.companyName ?? (isPending ? "Betriebsangaben werden geladen …" : "Betriebsangaben derzeit nicht verfügbar")}
+            {company?.addressLine ? <><br />{company.addressLine}</> : null}
+            {company?.city ? <><br />{[company.zip, company.city].filter(Boolean).join(" ")}<br />Schweiz</> : null}
           </p>
         </div>
         <div>
           <h2 className="font-semibold text-slate-900">Kontakt</h2>
           <p>
-            Telefon: +41 52 000 00 00<br />
-            E-Mail: info@mylittlecardealership.ch
+            {company?.phone ? <span className="block">{company.phone}</span> : null}
+            {company?.email ? <a href={`mailto:${company.email}`}>{company.email}</a> : null}
           </p>
         </div>
-        <div>
-          <h2 className="font-semibold text-slate-900">Kennzeichnung</h2>
-          <p>
-            UID/MWST-Nummer: CHE-123.456.789 MWST (Platzhalter — bitte durch die tatsächlichen Angaben ersetzen).
-          </p>
-        </div>
+        {company?.vatNumber ? (
+          <div>
+            <h2 className="font-semibold text-slate-900">UID/MWST-Nummer</h2>
+            <p>{company.vatNumber}</p>
+          </div>
+        ) : null}
         <div>
           <h2 className="font-semibold text-slate-900">Haftungshinweis</h2>
           <p>
@@ -42,6 +58,7 @@ export function Impressum() {
 }
 
 export function Datenschutz() {
+  const { data: company, isPending } = usePublicCompany();
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       <h1 className="text-2xl font-semibold text-slate-900">Datenschutzerklärung</h1>
@@ -49,8 +66,8 @@ export function Datenschutz() {
         <div>
           <h2 className="font-semibold text-slate-900">1. Verantwortliche Stelle</h2>
           <p>
-            MyLittleCarDealership, Musterstrasse 1, 8200 Schaffhausen (Platzhalter — bitte durch die
-            tatsächlichen Angaben ersetzen). Bei Fragen zum Datenschutz: info@mylittlecardealership.ch.
+            {[company?.companyName, company?.addressLine, [company?.zip, company?.city].filter(Boolean).join(" "), company?.email]
+              .filter(Boolean).join(", ") || (isPending ? "Betriebsangaben werden geladen …" : "Betriebsangaben derzeit nicht verfügbar")}
           </p>
         </div>
         <div>
@@ -81,16 +98,12 @@ export function Datenschutz() {
         </div>
         <div>
           <h2 className="font-semibold text-slate-900">5. Hosting & Cookies</h2>
-          <p>
-            Die Website läuft auf einem Server in der EU. Wir setzen nur technisch notwendige Cookies
-            (Sitzungsverwaltung für den internen Bereich) und keine Tracking-Cookies.
-          </p>
+          <p>Die Sitzungsverwaltung für den internen Bereich verwendet ein technisch notwendiges Cookie.</p>
         </div>
         <div>
           <h2 className="font-semibold text-slate-900">6. GwG-Hinweis</h2>
           <p>
-            Bei Barzahlungen ab CHF 100'000 sind wir nach dem Geldwäschereigesetz verpflichtet, die
-            Identität der Vertragspartei festzustellen und zu dokumentieren.
+            Für Barzahlungen ab insgesamt CHF 100'000 sieht unser Ablauf eine Identitätsprüfung und Dokumentation vor.
           </p>
         </div>
       </div>

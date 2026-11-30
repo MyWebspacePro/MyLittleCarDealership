@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { api, clearTokens, setAccessToken } from "./api.js";
+import { api, clearTokens, setAccessToken, withSessionLock } from "./api.js";
 import type { Role } from "./types.js";
 
 export interface CurrentUser {
@@ -13,14 +13,14 @@ interface AuthState {
   user: CurrentUser | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState>({
   user: null,
   loading: true,
   login: async () => {},
-  logout: () => {},
+  logout: async () => {},
 });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -41,20 +41,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
-    const data = await api<{ accessToken: string; user: CurrentUser }>("/auth/login", {
+    const data = await withSessionLock(() => api<{ accessToken: string; user: CurrentUser }>("/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
-    });
+    }, false));
     setAccessToken(data.accessToken);
     setUser(data.user);
   }, []);
 
-  const logout = useCallback(() => {
-    // Session serverseitig sperren, damit das Cookie nicht mehr nutzbar ist.
-    void fetch("/api/auth/logout", { method: "POST", credentials: "include" }).catch(() => {});
-    clearTokens();
-    setUser(null);
-    window.location.href = "/login";
+  const logout = useCallback(async () => {
+    await withSessionLock(async () => {
+      await fetch("/api/auth/logout", { method: "POST", credentials: "include", keepalive: true }).catch(() => {});
+      clearTokens();
+      setUser(null);
+      window.location.href = "/login";
+    });
   }, []);
 
   return <AuthContext.Provider value={{ user, loading, login, logout }}>{children}</AuthContext.Provider>;

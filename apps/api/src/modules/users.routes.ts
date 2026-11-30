@@ -5,6 +5,7 @@ import type { Role } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { audit } from "../lib/audit.js";
 import { authGuard, requireRole } from "../plugins/auth.js";
+import { passwordSchema } from "./auth.routes.js";
 
 const roleSchema = z.enum(["ADMIN", "SALES", "FINANCE"]);
 const publicUser = {
@@ -19,19 +20,19 @@ const publicUser = {
 
 const createSchema = z.object({
   email: z.string().email(),
-  name: z.string().min(1).max(120),
-  password: z.string().min(8, "Passwort: mindestens 8 Zeichen"),
+  name: z.string().trim().min(1).max(120),
+  password: passwordSchema,
   role: roleSchema.default("SALES"),
   jobTitle: z.string().max(120).optional(),
 });
 
 const updateSchema = z.object({
-  name: z.string().min(1).max(120).optional(),
+  name: z.string().trim().min(1).max(120).optional(),
   email: z.string().email().optional(),
   role: roleSchema.optional(),
   jobTitle: z.string().max(120).nullable().optional(),
   active: z.boolean().optional(),
-  password: z.string().min(8, "Passwort: mindestens 8 Zeichen").optional(),
+  password: passwordSchema.optional(),
 });
 
 export async function userRoutes(app: FastifyInstance): Promise<void> {
@@ -64,22 +65,8 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
   app.put("/users/:id", { preHandler: [authGuard, requireRole("ADMIN")] }, async (req, reply) => {
     const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
     const body = updateSchema.parse(req.body);
-    const target = await prisma.user.findUnique({ where: { id } });
-    if (!target) return reply.code(404).send({ error: "Benutzer nicht gefunden" });
-
-    if (body.active === false && target.id === req.user!.id) {
+    if (body.active === false && id === req.user!.id) {
       return reply.code(400).send({ error: "Das eigene Konto kann nicht deaktiviert werden" });
-    }
-
-    // Der letzte aktive Administrator darf weder degradiert noch deaktiviert werden.
-    const losesAdmin =
-      (body.role !== undefined && body.role !== "ADMIN" && target.role === "ADMIN") ||
-      (body.active === false && target.role === "ADMIN");
-    if (losesAdmin) {
-      const activeAdmins = await prisma.user.count({ where: { role: "ADMIN", active: true } });
-      if (activeAdmins <= 1) {
-        return reply.code(400).send({ error: "Der letzte aktive Administrator kann nicht herabgestuft werden" });
-      }
     }
 
     if (body.email) {
@@ -105,37 +92,38 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
     if (body.active !== undefined) data.active = body.active;
     if (body.password) data.passwordHash = await bcrypt.hash(body.password, 10);
 
-    const user = await prisma.user.update({ where: { id }, data, select: publicUser });
-
-    // Beim Deaktivieren oder Passwortwechsel alle Sessions beenden.
-    if (body.active === false || body.password) {
-      await prisma.session.updateMany({
-        where: { userId: id, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
-    }
+    const user = await prisma.$transaction(async (tx) => {
+      const target = await tx.user.findUnique({ where: { id }, select: { active: true, role: true } });
+      if (!target) return null;
+      const losesAdmin = target.active && target.role === "ADMIN" && (body.active === false || (body.role && body.role !== "ADMIN"));
+      if (losesAdmin && await tx.user.count({ where: { role: "ADMIN", active: true } }) <= 1) return false;
+      const updated = await tx.user.update({ where: { id }, data, select: publicUser });
+      if (body.active === false || body.password) {
+        await tx.session.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+      }
+      return updated;
+    }, { isolationLevel: "Serializable" });
+    if (user === null) return reply.code(404).send({ error: "Benutzer nicht gefunden" });
+    if (user === false) return reply.code(400).send({ error: "Der letzte aktive Administrator muss erhalten bleiben" });
     await audit(req.user!.id, "UPDATE", "User", id, { fields: Object.keys(data) });
     return user;
   });
 
   app.delete("/users/:id", { preHandler: [authGuard, requireRole("ADMIN")] }, async (req, reply) => {
     const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
-    const target = await prisma.user.findUnique({ where: { id } });
-    if (!target) return reply.code(404).send({ error: "Benutzer nicht gefunden" });
-    if (target.id === req.user!.id) {
+    if (id === req.user!.id) {
       return reply.code(400).send({ error: "Das eigene Konto kann nicht deaktiviert werden" });
     }
-    if (target.role === "ADMIN") {
-      const activeAdmins = await prisma.user.count({ where: { role: "ADMIN", active: true } });
-      if (activeAdmins <= 1) {
-        return reply.code(400).send({ error: "Der letzte aktive Administrator kann nicht deaktiviert werden" });
-      }
-    }
-    await prisma.user.update({ where: { id }, data: { active: false } });
-    await prisma.session.updateMany({
-      where: { userId: id, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
+    const deactivated = await prisma.$transaction(async (tx) => {
+      const target = await tx.user.findUnique({ where: { id }, select: { active: true, role: true } });
+      if (!target) return null;
+      if (target.active && target.role === "ADMIN" && await tx.user.count({ where: { role: "ADMIN", active: true } }) <= 1) return false;
+      await tx.user.update({ where: { id }, data: { active: false } });
+      await tx.session.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+      return true;
+    }, { isolationLevel: "Serializable" });
+    if (deactivated === null) return reply.code(404).send({ error: "Benutzer nicht gefunden" });
+    if (!deactivated) return reply.code(400).send({ error: "Der letzte aktive Administrator kann nicht deaktiviert werden" });
     await audit(req.user!.id, "DEACTIVATE", "User", id);
     return { ok: true };
   });

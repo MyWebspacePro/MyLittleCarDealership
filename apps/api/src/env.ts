@@ -1,20 +1,26 @@
 import { z } from "zod";
 
+const devJwtSecret = "dev-secret-change-me-in-production";
+const devRefreshSecret = "dev-refresh-secret-change-me-too";
+const tokenTtl = z.string().regex(/^[1-9]\d{0,3}[smhd]$/);
+
 const schema = z.object({
   DATABASE_URL: z.string().min(1),
-  API_PORT: z.coerce.number().default(3001),
+  API_PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   // Erlaubte Browser-Origins für CORS, kommagetrennt.
   // Bewusst KEIN "*" und keine automatische Spiegelung des Absenders:
   // sonst könnte jede Website credentialisierte Antworten mitlesen.
   CORS_ORIGINS: z
     .string()
     .default("https://mylittlecardealership.aiconso.eu,http://localhost:5173"),
-  JWT_SECRET: z.string().min(10).default("dev-secret-change-me-in-production"),
-  JWT_REFRESH_SECRET: z.string().min(10).default("dev-refresh-secret-change-me-too"),
+  JWT_SECRET: z.string().min(10).default(devJwtSecret),
+  JWT_REFRESH_SECRET: z.string().min(10).default(devRefreshSecret),
+  REQUIRE_SECURE_CONFIG: z.stringbool().default(false),
+  COOKIE_SECURE: z.stringbool().default(false),
   // Access-Token kurz (begrenzt den Schaden eines Diebstahls),
   // Refresh-Token lang, aber rotierbar und widerrufbar (Session-Tabelle).
-  ACCESS_TOKEN_TTL: z.string().default("15m"),
-  REFRESH_TOKEN_TTL: z.string().default("30d"),
+  ACCESS_TOKEN_TTL: tokenTtl.default("15m"),
+  REFRESH_TOKEN_TTL: tokenTtl.default("30d"),
   SMTP_HOST: z.string().default("localhost"),
   SMTP_PORT: z.coerce.number().default(1025),
   SMTP_USER: z.string().default(""),
@@ -31,7 +37,7 @@ const schema = z.object({
     .string()
     .default("true")
     .transform((v) => v !== "false"),
-  IMAP_POLL_SECONDS: z.coerce.number().default(120),
+  IMAP_POLL_SECONDS: z.coerce.number().int().min(10).max(86400).default(120),
   // ── KI (anbieter-agnostisch) ─────────────────────────────────────────────
   // Standard ist OpenRouter (ein Key → viele Modelle, inkl. Mistral/OpenAI).
   // Ohne Key bleibt die KI-Auslesung deaktiviert (Feature läuft mit Fallback).
@@ -53,3 +59,12 @@ const schema = z.object({
 });
 
 export const env = schema.parse(process.env);
+
+if (env.REQUIRE_SECURE_CONFIG && (
+  env.JWT_SECRET.length < 32 || env.JWT_REFRESH_SECRET.length < 32 ||
+  env.JWT_SECRET === env.JWT_REFRESH_SECRET ||
+  [devJwtSecret, devRefreshSecret].some((secret) => secret === env.JWT_SECRET || secret === env.JWT_REFRESH_SECRET) ||
+  [env.JWT_SECRET, env.JWT_REFRESH_SECRET].some((secret) => secret.startsWith("HIER-"))
+)) {
+  throw new Error("Zwei unterschiedliche produktive JWT-Geheimnisse mit mindestens 32 Zeichen konfigurieren.");
+}

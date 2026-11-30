@@ -2,31 +2,22 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { sendMail } from "../lib/mailer.js";
-import { LEADS_DOCS_DIR, LEADS_PHOTOS_DIR, saveUpload, UploadError } from "../lib/uploads.js";
+import { LEADS_DOCS_DIR, LEADS_PHOTOS_DIR, isPhotoMime, saveUpload, sanitizeOriginalName, UploadError, withUploadCleanup } from "../lib/uploads.js";
 
 // Öffentliche Seite (Phase F): Fahrzeugbörse (Verkaufsfahrzeuge ohne
 // Business-Daten) und das Ankaufsformular (Erstkontakt → PurchaseLead).
 // Bewusst ohne authGuard; Missbrauchsschutz über Honeypot-Feld und
 // einfaches IP-Rate-Limit (in-memory, genügt für einen kleinen Betrieb).
 
-const LEAD_RATE_LIMIT = 5; // Anfragen pro IP und Stunde
-const rateWindow = new Map<string, number[]>();
-
-function rateLimited(ip: string): boolean {
-  const now = Date.now();
-  const stamps = (rateWindow.get(ip) ?? []).filter((t) => now - t < 3_600_000);
-  stamps.push(now);
-  rateWindow.set(ip, stamps);
-  if (rateWindow.size > 10_000) {
-    // Gelegentlich aufräumen, damit die Map nicht wuchert.
-    for (const [key, list] of rateWindow) {
-      if (!list.some((t) => now - t < 3_600_000)) rateWindow.delete(key);
-    }
-  }
-  return stamps.length > LEAD_RATE_LIMIT;
-}
+const MAX_LEAD_UPLOAD_BYTES = 19 * 1024 * 1024;
 
 export async function publicRoutes(app: FastifyInstance): Promise<void> {
+  app.get("/public/company", async () => {
+    return prisma.setting.findUnique({
+      where: { id: 1 },
+      select: { companyName: true, addressLine: true, zip: true, city: true, phone: true, email: true, vatNumber: true },
+    });
+  });
   // ── Fahrzeugbörse: Verkaufsfahrzeuge, anonymisiert ────────────────────────
 
   app.get("/public/board", async () => {
@@ -35,6 +26,7 @@ export async function publicRoutes(app: FastifyInstance): Promise<void> {
       orderBy: { updatedAt: "desc" },
       include: {
         photos: { orderBy: [{ sortOrder: "asc" as const }, { createdAt: "asc" as const }], take: 1 },
+        purchaseLead: { select: { message: true } },
       },
     });
     // Kein Profit, kein Ankaufspreis, keine internen Notizen — nur das,
@@ -49,8 +41,8 @@ export async function publicRoutes(app: FastifyInstance): Promise<void> {
         fuel: v.fuel,
         transmission: v.transmission,
         color: v.color,
-        price: v.targetSalePrice,
-        description: v.description,
+        price: v.targetSalePrice == null ? null : Number(v.targetSalePrice),
+        description: v.description === v.purchaseLead?.message ? null : v.description,
         equipment: v.equipment,
         coverPhoto: v.photos[0]?.filename ?? null,
         status: v.status,
@@ -62,7 +54,7 @@ export async function publicRoutes(app: FastifyInstance): Promise<void> {
   const leadSchema = z.object({
     sellerName: z.string().trim().min(2).max(120),
     sellerPhone: z.string().trim().min(6).max(50),
-    sellerEmail: z.string().trim().max(200).optional(),
+    sellerEmail: z.string().trim().max(200).pipe(z.email().or(z.literal(""))).optional(),
     make: z.string().trim().min(1).max(60),
     model: z.string().trim().min(1).max(60),
     variant: z.string().trim().max(120).optional(),
@@ -74,32 +66,25 @@ export async function publicRoutes(app: FastifyInstance): Promise<void> {
     honeypot: z.string().max(0).optional().default(""), // muss leer bleiben
   });
 
-  app.post("/public/leads", async (req, reply) => {
-    const ip = req.ip ?? "unbekannt";
-    if (rateLimited(ip)) {
-      return reply.code(429).send({ error: "Zu viele Anfragen — bitte später erneut versuchen." });
-    }
-    const parts = req.parts();
-    const fields: Record<string, string> = {};
+  app.post("/public/leads", { config: { rateLimit: { max: 5, timeWindow: "1 hour" } } }, async (req, reply) => {
+    const parts = req.parts({ limits: { files: 9, fields: 12, fieldSize: 16 * 1024, parts: 22 } });
+    const fields: Record<string, string> = Object.create(null);
     const photos: { buffer: Buffer; mimetype: string; filename: string }[] = [];
     let ausweis: { buffer: Buffer; mimetype: string; filename: string } | null = null;
-    try {
-      for await (const part of parts) {
-        if (part.type === "file") {
-          const buf = await part.toBuffer();
-          if (part.fieldname === "photos") {
-            photos.push({ buffer: buf, mimetype: part.mimetype, filename: part.filename ?? "foto" });
-          } else if (part.fieldname === "fahrzeugausweis") {
-            ausweis = { buffer: buf, mimetype: part.mimetype, filename: part.filename ?? "ausweis" };
-          }
-          // Unbekannte Dateifelder werden still ignoriert.
-        } else {
-          fields[part.fieldname] = String(part.value ?? "");
-        }
+    let bytes = 0;
+    for await (const part of parts) {
+      if (part.type === "file") {
+        const buffer = await part.toBuffer();
+        bytes += buffer.length;
+        if (bytes > MAX_LEAD_UPLOAD_BYTES) return reply.code(413).send({ error: "Dateien sind zusammen zu gross (max. 19 MB)." });
+        const file = { buffer, mimetype: part.mimetype, filename: part.filename };
+        if (part.fieldname === "photos" && photos.length < 8) photos.push(file);
+        else if (part.fieldname === "fahrzeugausweis" && !ausweis) ausweis = file;
+        else throw new UploadError("Höchstens acht Fotos und ein Fahrzeugausweis sind erlaubt.");
+      } else {
+        if (part.valueTruncated) throw new UploadError("Ein Eingabefeld ist zu lang.");
+        fields[part.fieldname] = String(part.value ?? "");
       }
-    } catch (err) {
-      if (err instanceof UploadError) return reply.code(400).send({ error: err.message });
-      throw err;
     }
 
     let body;
@@ -116,8 +101,20 @@ export async function publicRoutes(app: FastifyInstance): Promise<void> {
       throw err;
     }
 
-    const lead = await prisma.purchaseLead.create({
-      data: {
+    const lead = await withUploadCleanup(async (track) => {
+      const files = [];
+      for (const photo of photos) {
+        const filename = track(LEADS_PHOTOS_DIR, await saveUpload(LEADS_PHOTOS_DIR, photo.buffer, photo.mimetype));
+        files.push({ kind: "FOTO" as const, filename, originalName: sanitizeOriginalName(photo.filename) });
+      }
+      if (ausweis) {
+        if (ausweis.mimetype !== "application/pdf" && !isPhotoMime(ausweis.mimetype)) {
+          throw new UploadError("Bitte einen Fahrzeugausweis als Foto oder PDF auswählen.");
+        }
+        const filename = track(LEADS_DOCS_DIR, await saveUpload(LEADS_DOCS_DIR, ausweis.buffer, ausweis.mimetype));
+        files.push({ kind: "FAHRZEUGAUSWEIS" as const, filename, originalName: sanitizeOriginalName(ausweis.filename) });
+      }
+      return prisma.purchaseLead.create({ data: {
         status: "NEU",
         channel: "WEBFORM",
         sellerName: body.sellerName,
@@ -130,25 +127,13 @@ export async function publicRoutes(app: FastifyInstance): Promise<void> {
         year: body.year ?? null,
         askingPrice: body.askingPrice ?? null,
         message: body.message || null,
-      },
+        files: { create: files },
+      } });
     });
-
-    for (const photo of photos) {
-      const filename = await saveUpload(LEADS_PHOTOS_DIR, photo.buffer, photo.mimetype);
-      await prisma.leadFile.create({
-        data: { leadId: lead.id, kind: "FOTO", filename, originalName: photo.filename },
-      });
-    }
-    if (ausweis) {
-      const filename = await saveUpload(LEADS_DOCS_DIR, ausweis.buffer, ausweis.mimetype);
-      await prisma.leadFile.create({
-        data: { leadId: lead.id, kind: "FAHRZEUGAUSWEIS", filename, originalName: ausweis.filename },
-      });
-    }
 
     // Lead-Benachrichtigung an den Betrieb (SMTP konfiguriert? sonst still skippen —
     // die Anfrage ist trotzdem sicher im Posteingang).
-    try {
+    void (async () => {
       const settings = await prisma.setting.findUnique({ where: { id: 1 } });
       if (settings?.email) {
         await sendMail(
@@ -171,9 +156,9 @@ export async function publicRoutes(app: FastifyInstance): Promise<void> {
             .join("\n"),
         );
       }
-    } catch {
+    })().catch(() => {
       req.log.warn("Lead-Benachrichtigung konnte nicht gesendet werden (SMTP?)");
-    }
+    });
 
     return reply.code(201).send({ ok: true, id: lead.id });
   });

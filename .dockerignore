@@ -8,6 +8,8 @@ backups
 uploads
 data
 *.log
-.env
-.env.local
-apps/web/dist
+**/.env
+**/.env.*
+**/dist
+**/node_modules
+**/uploads

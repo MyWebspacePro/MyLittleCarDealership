@@ -1,25 +1,27 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout";
 import { Spinner } from "./components/ui";
 import { useAuth } from "./lib/auth";
-import Dashboard from "./pages/Dashboard";
-import Auswertungen from "./pages/Auswertungen";
-import FahrzeugDetail from "./pages/FahrzeugDetail";
-import Fahrzeuge from "./pages/Fahrzeuge";
-import Kalender from "./pages/Kalender";
-import Kunden from "./pages/Kunden";
-import Kundendetail from "./pages/Kundendetail";
 import Login from "./pages/Login";
-import Posteingang from "./pages/Posteingang";
-import Profile from "./pages/Profile";
-import Settings from "./pages/Settings";
-import Users from "./pages/Users";
-import SchnellAnlage from "./pages/SchnellAnlage";
 import PublicLayout from "./pages/public/PublicLayout";
 import Landing from "./pages/public/Landing";
 import Ankauf from "./pages/public/Ankauf";
 import Boerse from "./pages/public/Board";
 import { Datenschutz, Impressum } from "./pages/public/Legal";
+
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Auswertungen = lazy(() => import("./pages/Auswertungen"));
+const FahrzeugDetail = lazy(() => import("./pages/FahrzeugDetail"));
+const Fahrzeuge = lazy(() => import("./pages/Fahrzeuge"));
+const Kalender = lazy(() => import("./pages/Kalender"));
+const Kunden = lazy(() => import("./pages/Kunden"));
+const Kundendetail = lazy(() => import("./pages/Kundendetail"));
+const Posteingang = lazy(() => import("./pages/Posteingang"));
+const Profile = lazy(() => import("./pages/Profile"));
+const Settings = lazy(() => import("./pages/Settings"));
+const Users = lazy(() => import("./pages/Users"));
+const SchnellAnlage = lazy(() => import("./pages/SchnellAnlage"));
 
 function Protected() {
   const { user, loading } = useAuth();
@@ -58,7 +60,8 @@ function PublicShell() {
 
 export default function App() {
   return (
-    <Routes>
+    <Suspense fallback={<div className="grid min-h-screen place-items-center"><Spinner label="Seite wird geladen …" /></div>}>
+      <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/" element={<HomeRoute />} />
       <Route element={<PublicShell />}>
@@ -81,6 +84,7 @@ export default function App() {
         <Route path="profile" element={<Profile />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 }

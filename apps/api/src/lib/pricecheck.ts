@@ -17,7 +17,6 @@ export interface PriceCheckVehicle {
   transmission: string | null;
   equipment: string[];
   sellability: string;
-  halter: string | null;
   leasing: boolean;
 }
 
@@ -31,12 +30,12 @@ export interface PriceCompInput {
 }
 
 const Suggestion = z.object({
-  suggestion: z.number().nonnegative(),
-  low: z.number().nonnegative(),
-  high: z.number().nonnegative(),
+  suggestion: z.number().nonnegative().max(10_000_000),
+  low: z.number().nonnegative().max(10_000_000),
+  high: z.number().nonnegative().max(10_000_000),
   demand: z.enum(["hoch", "mittel", "niedrig"]),
   rationale: z.string().max(2000),
-});
+}).refine((v) => v.low <= v.suggestion && v.suggestion <= v.high);
 
 export interface PriceSuggestion {
   suggestion: number;
@@ -69,7 +68,7 @@ Kilometer: ${vehicle.mileageKm ?? "?"}
 Farbe: ${vehicle.color ?? "?"} · Treibstoff: ${vehicle.fuel ?? "?"} · Getriebe: ${vehicle.transmission ?? "?"}
 Ausstattung: ${vehicle.equipment.join(", ") || "keine Angaben"}
 Verkäuflichkeit (Händler): ${vehicle.sellability}
-Halter: ${vehicle.halter ?? "?"} · Leasing: ${vehicle.leasing ? "ja" : "nein"}
+Leasing: ${vehicle.leasing ? "ja" : "nein"}
 
 Vergleichsangebote (AutoScout24):
 ${compLines || "keine Vergleichsdaten vorhanden — stütze dich auf Erfahrung und nenne das in der Begründung."}`;

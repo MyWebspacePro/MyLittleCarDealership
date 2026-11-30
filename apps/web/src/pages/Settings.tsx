@@ -18,16 +18,16 @@ const schema = z.object({
   email: z.string().max(200),
   website: z.string().max(200),
   vatNumber: z.string().max(50),
-  vatRateStandard: z.number({ invalid_type_error: "Zahl eingeben" }).min(0).max(100),
-  vatRateReduced: z.number({ invalid_type_error: "Zahl eingeben" }).min(0).max(100),
+  vatRateStandard: z.number({ error: "Zahl eingeben" }).min(0).max(100),
+  vatRateReduced: z.number({ error: "Zahl eingeben" }).min(0).max(100),
   iban: z.string().max(50),
   bankName: z.string().max(100),
   qrIban: z.string().max(34),
   as24PortalUrl: z.string().max(300),
   warrantyText: z.string().max(4000),
   contractFooterNote: z.string().max(500),
-  targetProfitDefault: z.number({ invalid_type_error: "Zahl eingeben" }).min(0),
-  paymentDays: z.number({ invalid_type_error: "Zahl eingeben" }).int().min(0).max(365),
+  targetProfitDefault: z.number({ error: "Zahl eingeben" }).min(0),
+  paymentDays: z.number({ error: "Zahl eingeben" }).int().min(0).max(365),
 });
 type Values = z.infer<typeof schema>;
 

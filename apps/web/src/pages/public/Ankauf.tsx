@@ -8,6 +8,7 @@ import { api } from "../../lib/api";
 // Honeypot-Feld («Firma») und nDSG-Einwilligung sind Pflicht.
 
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
+const MAX_TOTAL_FILE_BYTES = 19 * 1024 * 1024;
 
 export default function Ankauf() {
   const [params] = useSearchParams();
@@ -38,12 +39,17 @@ export default function Ankauf() {
   function addPhotos(files: FileList | null) {
     if (!files) return;
     const ok = Array.from(files).filter((f) => f.size <= MAX_FILE_BYTES);
+    if (ok.length !== files.length) setError("Einzelne Fotos dürfen höchstens 8 MB gross sein.");
     setPhotos((prev) => [...prev, ...ok].slice(0, 8));
   }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if ([...photos, ...(ausweis ? [ausweis] : [])].reduce((sum, file) => sum + file.size, 0) > MAX_TOTAL_FILE_BYTES) {
+      setError("Fotos und Fahrzeugausweis dürfen zusammen höchstens 19 MB gross sein.");
+      return;
+    }
     setSubmitting(true);
     try {
       const body = new FormData();
@@ -76,7 +82,7 @@ export default function Ankauf() {
         <CheckCircle2 size={40} className="mx-auto text-emerald-600" />
         <h1 className="mt-3 text-xl font-semibold text-slate-900">Danke, Anfrage eingegangen!</h1>
         <p className="mt-2 text-sm text-slate-600">
-          Wir melden uns schnellstmöglich unter {form.sellerPhone}. Ihre Fotos und der Fahrzeugausweis sind sicher bei uns eingegangen.
+          Wir melden uns unter {form.sellerPhone}.
         </p>
       </div>
     );
@@ -183,7 +189,7 @@ export default function Ankauf() {
           <Send size={16} /> {submitting ? "Wird gesendet …" : "Anfrage senden"}
         </button>
         <p className="flex items-center justify-center gap-1.5 text-xs text-slate-400">
-          <ShieldCheck size={12} /> Ihre Daten bleiben im Betrieb und werden nicht weitergegeben.
+          <ShieldCheck size={12} /> Ihre Angaben sind für die Bearbeitung Ihrer Anfrage bestimmt.
         </p>
       </form>
     </div>

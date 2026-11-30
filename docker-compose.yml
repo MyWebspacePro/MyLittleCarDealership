@@ -9,7 +9,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-mld}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mld}
       POSTGRES_DB: ${POSTGRES_DB:-mld}
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"]
     volumes: [db_data:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mld}"]
@@ -20,7 +20,7 @@ services:
   mailhog:
     image: mailhog/mailhog:v1.0.1
     container_name: mld-mailhog
-    ports: ["1025:1025", "8025:8025"]
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
 
   # Mit "docker compose --profile backup up -d" zusaetzlich starten.
   backup:

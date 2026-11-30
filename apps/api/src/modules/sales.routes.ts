@@ -3,7 +3,8 @@ import { stat } from "node:fs/promises";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { prisma } from "../lib/prisma.js";
+import type { Invoice } from "@prisma/client";
+import { prisma, type TransactionClient } from "../lib/prisma.js";
 import { audit } from "../lib/audit.js";
 import { authGuard } from "../plugins/auth.js";
 import {
@@ -14,9 +15,9 @@ import {
   type PdfCompany,
 } from "../lib/pdf.js";
 import { renderInvoicePdf } from "../lib/invoicePdf.js";
-import { buildQrReference, formatInvoiceNumber } from "../lib/qrr.js";
+import { buildQrReference, formatInvoiceNumber, isQrIban } from "../lib/qrr.js";
 import { sendMail } from "../lib/mailer.js";
-import { DOCUMENTS_DIR, isSafeFilename, mimeForFilename, saveGeneratedFile } from "../lib/uploads.js";
+import { DOCUMENTS_DIR, isSafeFilename, mimeForFilename, saveGeneratedFile, withUploadCleanup } from "../lib/uploads.js";
 import { contactDisplayName } from "./contacts.routes.js";
 
 // Verkaufs-Abschluss (Phase E): Verkaufsvorgang, Kaufvertrag (OR 197/210),
@@ -28,7 +29,7 @@ import { contactDisplayName } from "./contacts.routes.js";
 // ausgewiesen (Art. 38 MWSTG). Nicht MWST-pflichtige Abgaben (z. B.
 // Kontrollscheine des Strassenverkehrsamts) werden separat ausgewiesen.
 
-const GWG_CASH_THRESHOLD = 100_000; // GwG Art. 20: Barzahlung ab CHF 100'000
+const GWG_CASH_THRESHOLD = 100_000; // Betriebliche Prüfschwelle gemäss Barzahlungs-Workflow.
 const VAT_RATE_FALLBACK = 8.1;
 
 const PAYMENT_METHOD_LABELS: Record<string, string> = {
@@ -111,6 +112,17 @@ function debtorLines(c: {
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
 
+function serializeInvoiceAmounts(invoice: Invoice) {
+  return {
+    ...invoice,
+    netAmount: invoice.netAmount === null ? null : Number(invoice.netAmount),
+    vatRate: invoice.vatRate === null ? null : Number(invoice.vatRate),
+    vatAmount: invoice.vatAmount === null ? null : Number(invoice.vatAmount),
+    feesAmount: invoice.feesAmount === null ? null : Number(invoice.feesAmount),
+    totalAmount: invoice.totalAmount === null ? null : Number(invoice.totalAmount),
+  };
+}
+
 interface Totals {
   subtotalGross: number;
   netAmount: number;
@@ -141,17 +153,15 @@ function computeTotals(salePrice: number, addonSum: number, deduction: number, f
  * werden. Der zurückgegebene Wert ist der bereits inkrementierte Stand,
  * die vergebene Nummer ist folglich `counter - 1`.
  */
-async function allocateInvoiceIdentity(vatContext: { qrIban: string }): Promise<{ number: string; qrReference: string | null }> {
+async function allocateInvoiceIdentity(tx: TransactionClient, qrIban: string): Promise<{ number: string; qrReference: string | null }> {
   const year = new Date().getFullYear();
-  const updated = await prisma.setting.update({
+  const updated = await tx.setting.upsert({
     where: { id: 1 },
-    data: { invoiceCounter: { increment: 1 }, qrrCounter: { increment: 1 } },
+    create: { id: 1, companyName: "Mein Betrieb", invoiceCounter: 2, qrrCounter: qrIban ? 2 : 1 },
+    update: { invoiceCounter: { increment: 1 }, ...(qrIban ? { qrrCounter: { increment: 1 } } : {}) },
   });
   const number = formatInvoiceNumber(year, updated.invoiceCounter - 1);
-  let qrReference: string | null = null;
-  if (vatContext.qrIban) {
-    qrReference = buildQrReference(vatContext.qrIban, updated.qrrCounter - 1);
-  }
+  const qrReference = qrIban ? buildQrReference(qrIban, updated.qrrCounter - 1) : null;
   return { number, qrReference };
 }
 
@@ -163,11 +173,24 @@ async function saveVehicleDocument(vehicleId: string, documentType: string, titl
 }
 
 /** Offener Betrag einer Rechnung: Total − eingegangene EINGANG-Zahlungen. */
-function openAmount(total: number, payments: { direction: string; amount: unknown }[]): number {
-  const paid = payments
-    .filter((p) => p.direction === "EINGANG")
-    .reduce((sum, p) => sum + Number(p.amount), 0);
-  return round2(Math.max(0, total - paid));
+function paymentBalance(payments: { direction: string; amount: unknown }[]): number {
+  return round2(payments.reduce((sum, p) => sum + (p.direction === "EINGANG" ? Number(p.amount) : -Number(p.amount)), 0));
+}
+
+function paymentStatus(total: number, paid: number, issuedAt: Date | null) {
+  return paid >= total ? "BEZAHLT" : paid > 0 ? "TEILZAHLUNG" : issuedAt ? "VERSANDT" : "ENTWURF";
+}
+
+async function syncInvoicePaymentStatus(tx: TransactionClient, saleDealId: string) {
+  const invoice = await tx.invoice.findFirst({
+    where: { saleDealId, status: { not: "STORNIERT" }, isCredit: false },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    include: { saleDeal: { select: { payments: { select: { direction: true, amount: true } } } } },
+  });
+  if (invoice) {
+    const status = paymentStatus(Number(invoice.totalAmount ?? 0), paymentBalance(invoice.saleDeal?.payments ?? []), invoice.issuedAt);
+    if (status !== invoice.status) await tx.invoice.update({ where: { id: invoice.id }, data: { status } });
+  }
 }
 
 async function loadSaleFull(vehicleId: string) {
@@ -223,7 +246,7 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
     leasingDownPayment: z.number().nonnegative().nullish(),
     tradeInCredit: z.number().nonnegative().nullish(),
     tradeInDescription: z.string().trim().max(200).nullish(),
-    soldAt: z.string().nullish(),
+    soldAt: z.string().pipe(z.coerce.date()).nullish(),
     notes: z.string().max(4000).nullish(),
   });
 
@@ -244,24 +267,29 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
       leasingDownPayment: body.leasingDownPayment ?? null,
       tradeInCredit: body.tradeInCredit ?? null,
       tradeInDescription: body.tradeInDescription ?? null,
-      soldAt: body.soldAt ? new Date(body.soldAt) : body.status === "VERKAUFT" || body.status === "ABGESCHLOSSEN" ? new Date() : null,
+      ...(body.soldAt ? { soldAt: body.soldAt } : {}),
       notes: body.notes ?? null,
     };
-    const sale = await prisma.saleDeal.upsert({
-      where: { vehicleId: id },
-      create: { ...data, vehicleId: id },
-      update: data,
+    const sale = await prisma.$transaction(async (tx) => {
+      const updated = await tx.saleDeal.upsert({
+        where: { vehicleId: id },
+        create: { ...data, soldAt: body.soldAt ?? new Date(), vehicleId: id },
+        update: data,
+      });
+      await tx.vehicle.updateMany({
+        where: { id, status: { in: PIPELINE.filter((status) => status !== body.status && canAdvance(status, body.status)) } },
+        data: { status: body.status, statusChangedAt: new Date() },
+      });
+      return updated;
     });
-
-    // Pipeline-Verknüpfung: VERKAUFT/ABGESCHLOSSEN schiebt das Fahrzeug
-    // passend weiter (nie rückwärts).
-    if (body.status === "VERKAUFT" && canAdvance(vehicle.status, "VERKAUFT")) {
-      await prisma.vehicle.update({ where: { id }, data: { status: "VERKAUFT", statusChangedAt: new Date() } });
-    } else if (body.status === "ABGESCHLOSSEN" && canAdvance(vehicle.status, "ABGESCHLOSSEN")) {
-      await prisma.vehicle.update({ where: { id }, data: { status: "ABGESCHLOSSEN", statusChangedAt: new Date() } });
-    }
     await audit(req.user!.id, "SALE_UPSERT", "SaleDeal", sale.id, { vehicleId: id, status: body.status });
-    return sale;
+    return {
+      ...sale,
+      salePrice: sale.salePrice === null ? null : Number(sale.salePrice),
+      leasingMonthlyRate: sale.leasingMonthlyRate === null ? null : Number(sale.leasingMonthlyRate),
+      leasingDownPayment: sale.leasingDownPayment === null ? null : Number(sale.leasingDownPayment),
+      tradeInCredit: sale.tradeInCredit === null ? null : Number(sale.tradeInCredit),
+    };
   });
 
   // ── Zusatzleistungen (Occasionsgarantie, Pneus, …) ───────────────────────
@@ -354,7 +382,7 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
         ...(c.iban ? ([["Bankverbindung", `${c.iban}${c.bankName ? ` (${c.bankName})` : ""}`]] as [string, string][]) : []),
       ]);
       b.paragraph(
-        "Der Kaufpreis ist bei Vertragsabschluss fällig. Das Eigentum geht erst mit vollständiger Zahlung auf den Käufer über (Eigentumsvorbehalt); bis dahin bleibt das Fahrzeug im Eigentum des Verkäufers.",
+        "Der Kaufpreis ist bei Vertragsabschluss fällig. Übergabe und Zahlung sind zu dokumentieren.",
       );
 
       b.sectionTitle("§ 3 Übergabe");
@@ -368,10 +396,15 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
       b.sectionTitle("§ 4 Zustand und Gewährleistung");
       b.paragraph(warrantyText);
 
-      b.sectionTitle("§ 5 Rücktritt und Schlusserklärung");
+      b.sectionTitle("§ 5 Schlussbestimmungen");
       b.paragraph(
-        "Der Rücktritt vom Vertrag ist gemäss Art. 210 OR nur innerhalb der gesetzlichen Zwei-Jahres-Frist zulässig, sofern keine ausdrücklich vereinbarte Abbedingung besteht. Mit Unterzeichnung bestätigen beide Parteien: Alle Vereinbarungen sind in diesem Vertrag schriftlich festgehalten; mündliche Nebenabreden bestehen nicht. Änderungen bedürfen der Schriftform.",
+        "Die Verjährung der Gewährleistungsansprüche richtet sich nach Art. 210 OR und den wirksam vereinbarten Vertragsbedingungen. Mit Unterzeichnung bestätigen beide Parteien, dass die Vereinbarungen in diesem Vertrag festgehalten sind.",
       );
+      const handoverPage = doc.y + 208 > doc.page.height - doc.page.margins.bottom;
+      if (handoverPage) {
+        doc.addPage();
+        b.header(c, `Übergabe · ${vehicleTitle(vehicle)}`, now);
+      }
       b.sectionTitle("Übergabe-Checkliste");
       b.bulletList([
         "Fahrzeugausweis (Doppel) — übergeben: [ ]  fehlt: [ ]",
@@ -382,7 +415,7 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
         "Leasing-/Finanzierungsdossier übergeben (falls zutreffend): [ ]",
       ]);
 
-      b.signatures(c.companyName, contactDisplayName(buyer));
+      b.signatures(c.companyName, contactDisplayName(buyer), !handoverPage);
       b.footerNote(footerNote);
     });
 
@@ -395,9 +428,8 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
 
   const invoiceBody = z.object({
     subject: z.string().trim().max(200).nullish(),
-    fees: z.array(z.object({ description: z.string().trim().min(1).max(200), amount: z.number().nonnegative() })).default([]),
+    fees: z.array(z.object({ description: z.string().trim().min(1).max(200), amount: z.number().nonnegative().max(999_999_999.99).multipleOf(0.01) })).max(30).default([]),
     notes: z.array(z.string().max(300)).max(10).nullish(),
-    send: z.boolean().default(false),
   });
 
   async function buildInvoiceRenderInput(vehicleId: string) {
@@ -426,9 +458,6 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
     const ctx = await buildInvoiceRenderInput(id);
     if (!ctx) return reply.code(400).send({ error: "Zuerst einen Verkaufsvorgang mit Verkaufspreis erfassen." });
     if (!ctx.sale.buyer) return reply.code(400).send({ error: "Zuerst einen Käufer (Kontakt) zuordnen." });
-    const existing = await prisma.invoice.findFirst({ where: { saleDealId: ctx.sale.id, status: { not: "STORNIERT" }, isCredit: false } });
-    if (existing) return reply.code(409).send({ error: `Es besteht bereits eine offene Rechnung (${existing.number}).` });
-
     const feesTotal = body.fees.reduce((sum, f) => sum + f.amount, 0);
     const totals = computeTotals(
       Number(ctx.sale.salePrice),
@@ -437,59 +466,73 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
       feesTotal,
       ctx.vatRate,
     );
-    const { number, qrReference } = await allocateInvoiceIdentity({ qrIban: ctx.c.qrIban });
-    const issuedAt = new Date();
-    const dueAt = new Date(issuedAt.getTime() + (ctx.setting?.paymentDays ?? 30) * 86_400_000);
-
-    const invoice = await prisma.invoice.create({
-      data: {
-        number,
-        saleDealId: ctx.sale.id,
-        subject: body.subject ?? `Occasion ${vehicleTitle(vehicle)}`,
-        status: "VERSANDT",
-        netAmount: totals.netAmount,
-        vatRate: ctx.vatRate,
-        vatAmount: totals.vatAmount,
-        feesAmount: round2(feesTotal),
-        feesDescription: body.fees.map((f) => f.description).join("; ") || null,
-        totalAmount: totals.total,
-        issuedAt,
-        dueAt,
-        qrReference,
-      },
-    });
-
-    const buffer = await renderInvoicePdf(
-      {
-        company: ctx.c,
-        invoiceNumber: number,
-        qrReference,
-        issuedAt,
-        dueAt,
-        debtorLines: debtorLines(ctx.sale.buyer),
-        subject: body.subject ?? `Occasion ${vehicleTitle(vehicle)} — Verkaufsrechnung`,
-        positions: invoicePositions(vehicleTitle(vehicle), Number(ctx.sale.salePrice), ctx.sale.addons),
-        fees: body.fees,
-        deductions: ctx.sale.tradeInCredit
-          ? [{ description: `Abzugsposten Eintausch${ctx.sale.tradeInDescription ? ` (${ctx.sale.tradeInDescription})` : ""}`, amount: Number(ctx.sale.tradeInCredit) }]
-          : [],
-        vatRate: ctx.vatRate,
-        subtotalGross: totals.subtotalGross,
-        vatAmount: totals.vatAmount,
-        netAmount: totals.netAmount,
-        feesTotal: totals.feesTotal,
-        total: totals.total,
-        notes: body.notes ?? undefined,
-      },
-      { withQr: true },
-    );
-    const filename = await saveGeneratedFile(DOCUMENTS_DIR, buffer);
-    const document = await prisma.generatedDocument.create({
-      data: { vehicleId: id, documentType: "RECHNUNG", title: `Rechnung ${number} — ${vehicleTitle(vehicle)}`, filePath: filename },
-    });
-    await prisma.invoice.update({ where: { id: invoice.id }, data: { pdfPath: filename } });
-    await audit(req.user!.id, "INVOICE_CREATE", "Invoice", invoice.id, { vehicleId: id, number, total: totals.total });
-    return { invoice: { ...invoice, pdfPath: filename }, documentId: document.id };
+    const buyer = ctx.sale.buyer;
+    if (ctx.c.qrIban && (!isQrIban(ctx.c.qrIban) || !ctx.c.addressLine.trim() || !ctx.c.zip.trim() || !ctx.c.city.trim() || ctx.c.companyName.length > 70 || ctx.c.addressLine.length > 70 || ctx.c.zip.length > 16)) {
+      return reply.code(400).send({ error: "Bitte QR-IBAN und vollständige Betriebsadresse in den Einstellungen prüfen." });
+    }
+    if (totals.total <= 0 || totals.total >= 10_000_000_000 || Number(ctx.sale.tradeInCredit ?? 0) > Number(ctx.sale.salePrice) + ctx.addonSum) {
+      return reply.code(400).send({ error: "Bitte Verkaufspreis, Zusatzleistungen, Abgaben und Eintauschbetrag prüfen." });
+    }
+    if (ctx.c.qrIban && totals.total > 999_999_999.99) return reply.code(400).send({ error: "Der Betrag ist für eine QR-Rechnung zu hoch." });
+    const result = await withUploadCleanup((track) => prisma.$transaction(async (tx) => {
+      const existing = await tx.invoice.findFirst({ where: { saleDealId: ctx.sale.id, status: { not: "STORNIERT" }, isCredit: false } });
+      if (existing) return { existing: existing.number };
+      const { number, qrReference } = await allocateInvoiceIdentity(tx, ctx.c.qrIban);
+      const issuedAt = new Date();
+      const dueAt = new Date(issuedAt.getTime() + (ctx.setting?.paymentDays ?? 30) * 86_400_000);
+      const payments = await tx.payment.findMany({ where: { saleDealId: ctx.sale.id }, select: { direction: true, amount: true } });
+      const buffer = await renderInvoicePdf(
+        {
+          company: ctx.c,
+          invoiceNumber: number,
+          qrReference,
+          issuedAt,
+          dueAt,
+          debtorLines: debtorLines(buyer),
+          debtorAddress: buyer,
+          subject: body.subject ?? `Occasion ${vehicleTitle(vehicle)} — Verkaufsrechnung`,
+          positions: invoicePositions(vehicleTitle(vehicle), Number(ctx.sale.salePrice), ctx.sale.addons),
+          fees: body.fees,
+          deductions: ctx.sale.tradeInCredit
+            ? [{ description: `Abzugsposten Eintausch${ctx.sale.tradeInDescription ? ` (${ctx.sale.tradeInDescription})` : ""}`, amount: Number(ctx.sale.tradeInCredit) }]
+            : [],
+          vatRate: ctx.vatRate,
+          subtotalGross: totals.subtotalGross,
+          vatAmount: totals.vatAmount,
+          netAmount: totals.netAmount,
+          feesTotal: totals.feesTotal,
+          total: totals.total,
+          notes: body.notes ?? undefined,
+        },
+        { withQr: true },
+      );
+      const filename = track(DOCUMENTS_DIR, await saveGeneratedFile(DOCUMENTS_DIR, buffer));
+      const invoice = await tx.invoice.create({
+        data: {
+          number,
+          saleDealId: ctx.sale.id,
+          subject: body.subject ?? `Occasion ${vehicleTitle(vehicle)}`,
+          status: paymentStatus(totals.total, paymentBalance(payments), issuedAt),
+          netAmount: totals.netAmount,
+          vatRate: ctx.vatRate,
+          vatAmount: totals.vatAmount,
+          feesAmount: round2(feesTotal),
+          feesDescription: body.fees.map((f) => f.description).join("; ") || null,
+          totalAmount: totals.total,
+          issuedAt,
+          dueAt,
+          qrReference,
+          pdfPath: filename,
+        },
+      });
+      const document = await tx.generatedDocument.create({
+        data: { vehicleId: id, documentType: "RECHNUNG", title: `Rechnung ${number} — ${vehicleTitle(vehicle)}`, filePath: filename },
+      });
+      return { invoice, documentId: document.id };
+    }, { isolationLevel: "Serializable" }));
+    if ("existing" in result) return reply.code(409).send({ error: `Es besteht bereits eine Rechnung (${result.existing}).` });
+    await audit(req.user!.id, "INVOICE_CREATE", "Invoice", result.invoice.id, { vehicleId: id, number: result.invoice.number, total: totals.total });
+    return { invoice: serializeInvoiceAmounts(result.invoice), documentId: result.documentId };
   });
 
   // ── Rechnungsliste + Detail ──────────────────────────────────────────────
@@ -541,6 +584,16 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
           .catch(() => false)
       : false;
     if (pdfPath && storedOk) return pdfPath;
+    if (pdfPath) return null;
+    if (invoice.isCredit) {
+      const archived = await prisma.generatedDocument.findFirst({
+        where: { documentType: "RECHNUNG", title: { startsWith: `Gutschrift ${invoice.number} — ` } },
+        select: { filePath: true },
+      });
+      return archived && isSafeFilename(archived.filePath)
+        && await stat(path.join(DOCUMENTS_DIR, archived.filePath)).then((s) => s.isFile()).catch(() => false)
+        ? archived.filePath : null;
+    }
 
     const sale = invoice.saleDealId
       ? await prisma.saleDeal.findUnique({
@@ -566,6 +619,7 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
         issuedAt: invoice.issuedAt ?? new Date(),
         dueAt: invoice.dueAt ?? new Date(),
         debtorLines: debtorLines(sale.buyer),
+        debtorAddress: sale.buyer,
         subject: invoice.subject ?? `Occasion ${vehicleTitle(sale.vehicle)} — Verkaufsrechnung`,
         positions: invoicePositions(vehicleTitle(sale.vehicle), Number(sale.salePrice), sale.addons),
         fees: invoice.feesAmount ? [{ description: invoice.feesDescription ?? "Abgaben", amount: Number(invoice.feesAmount) }] : [],
@@ -650,15 +704,18 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
     if (invoice.status === "BEZAHLT" || invoice.status === "STORNIERT") {
       return reply.code(400).send({ error: "Rechnung ist bezahlt bzw. storniert — kein Mahnwesen nötig." });
     }
-    if (level <= invoice.reminderLevel) {
-      return reply.code(400).send({ error: `Nächste Stufe wäre ${(invoice.reminderLevel + 1)} (aktuell: Stufe ${invoice.reminderLevel}).` });
+    if (level !== invoice.reminderLevel + 1) {
+      return reply.code(400).send({ error: `Nächste Stufe wäre ${invoice.reminderLevel + 1} (aktuell: Stufe ${invoice.reminderLevel}).` });
     }
+    const due = invoice.reminderDueAt ?? invoice.dueAt;
+    if (due && due > new Date()) return reply.code(400).send({ error: "Die Zahlungsfrist läuft noch." });
     const c = await company();
     const sale = invoice.saleDeal;
-    if (!sale || !sale.vehicle) return reply.code(400).send({ error: "Rechnung ist keinem Fahrzeug zugeordnet." });
+    if (!sale) return reply.code(400).send({ error: "Rechnung ist keinem Fahrzeug zugeordnet." });
 
-    const paid = sale.payments.filter((p) => p.direction === "EINGANG").reduce((sum, p) => sum + Number(p.amount), 0);
-    const open = openAmount(Number(invoice.totalAmount ?? 0), sale.payments);
+    const paid = paymentBalance(sale.payments);
+    const open = round2(Number(invoice.totalAmount ?? 0) - paid);
+    if (open <= 0) return reply.code(400).send({ error: "Für diese Rechnung ist kein Betrag mehr offen." });
     const reminderDueAt = new Date(Date.now() + REMINDER_DAYS * 86_400_000);
 
     const buffer = await renderInvoicePdf(
@@ -669,6 +726,7 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
         issuedAt: new Date(),
         dueAt: reminderDueAt,
         debtorLines: sale.buyer ? debtorLines(sale.buyer) : ["Käufer/in (Adresse nachtragen)"],
+        debtorAddress: sale.buyer,
         subject: `${REMINDER_LABELS[level]} — Rechnung ${invoice.number}`,
         positions: [
           { description: `Rechnung ${invoice.number} — ${sale.vehicle ? vehicleTitle(sale.vehicle) : ""}`, amount: Number(invoice.totalAmount ?? 0) },
@@ -695,27 +753,25 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
       { withQr: true },
     );
 
-    const updated = await prisma.invoice.update({
-      where: { id },
-      data: {
-        reminderLevel: level,
-        lastReminderAt: new Date(),
-        reminderDueAt,
-        status: invoice.status === "ENTWURF" ? "VERSANDT" : invoice.status,
-        issuedAt: invoice.issuedAt ?? new Date(),
-      },
-    });
-    const filename = await saveGeneratedFile(DOCUMENTS_DIR, buffer);
-    const document = await prisma.generatedDocument.create({
-      data: {
-        vehicleId: sale.vehicleId,
-        documentType: "MAHNUNG",
-        title: `${REMINDER_LABELS[level]} Rechnung ${invoice.number}`,
-        filePath: filename,
-      },
-    });
+    const result = await withUploadCleanup((track) => prisma.$transaction(async (tx) => {
+      const updated = await tx.invoice.update({
+        where: { id, reminderLevel: invoice.reminderLevel, status: invoice.status, updatedAt: invoice.updatedAt },
+        data: {
+          reminderLevel: level,
+          lastReminderAt: new Date(),
+          reminderDueAt,
+          status: invoice.status === "ENTWURF" ? "VERSANDT" : invoice.status,
+          issuedAt: invoice.issuedAt ?? new Date(),
+        },
+      });
+      const filename = track(DOCUMENTS_DIR, await saveGeneratedFile(DOCUMENTS_DIR, buffer));
+      const document = await tx.generatedDocument.create({
+        data: { vehicleId: sale.vehicleId, documentType: "MAHNUNG", title: `${REMINDER_LABELS[level]} Rechnung ${invoice.number}`, filePath: filename },
+      });
+      return { invoice: updated, documentId: document.id };
+    }));
     await audit(req.user!.id, "INVOICE_REMINDER", "Invoice", id, { level, open });
-    return { invoice: updated, documentId: document.id };
+    return { ...result, invoice: serializeInvoiceAmounts(result.invoice) };
   });
 
   // ── Gutschrift / Storno ──────────────────────────────────────────────────
@@ -729,134 +785,120 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
     });
     if (!invoice) return reply.code(404).send({ error: "Rechnung nicht gefunden" });
     if (invoice.isCredit) return reply.code(400).send({ error: "Eine Gutschrift kann nicht selbst storniert werden." });
+    if (invoice.status === "STORNIERT") return reply.code(409).send({ error: "Diese Rechnung wurde bereits storniert." });
     const c = await company();
     const creditBuyer = invoice.saleDeal?.buyer ?? null;
-    const { number } = await allocateInvoiceIdentity({ qrIban: c.qrIban });
     const total = Number(invoice.totalAmount ?? 0);
-    const credit = await prisma.invoice.create({
-      data: {
-        number,
-        saleDealId: invoice.saleDealId,
-        subject: `Gutschrift zu Rechnung ${invoice.number}`,
-        status: "VERSANDT",
-        netAmount: invoice.netAmount != null ? -Number(invoice.netAmount) : null,
-        vatRate: invoice.vatRate,
-        vatAmount: invoice.vatAmount != null ? -Number(invoice.vatAmount) : null,
-        feesAmount: invoice.feesAmount != null ? -Number(invoice.feesAmount) : null,
-        feesDescription: invoice.feesDescription,
-        totalAmount: -total,
-        issuedAt: new Date(),
-        dueAt: new Date(),
-        qrReference: null,
-        isCredit: true,
-        reason,
-        creditForId: invoice.id,
-      },
-    });
-    await prisma.invoice.update({ where: { id: invoice.id }, data: { status: "STORNIERT" } });
-
-    const buffer = await renderPdf((doc) => {
-      const b = new PdfBuilder(doc);
-      b.header(c, `Gutschrift ${number}`, new Date());
-      b.addressBlock(creditBuyer ? debtorLines(creditBuyer) : ["Käufer/in (Adresse nachtragen)"]);
-      b.paragraph(`Gutschrift zur Rechnung ${invoice.number} vom ${invoice.issuedAt ? formatDateDe(invoice.issuedAt) : "—"}.`);
-      b.keyValues([
-        ["Grund", reason],
-        ["Betrag", formatChf(total)],
-        ["davon MWST", formatChf(Number(invoice.vatAmount ?? 0))],
-      ]);
-      b.paragraph(
-        "Der gutgeschriebene Betrag wird auf dem Zahlungsweg der ursprünglichen Rechnung zurückerstattet bzw. mit offenen Beträgen verrechnet. Mit dieser Gutschrift ist die oben genannte Rechnung storniert.",
-      );
-      b.footerNote(`MWST-Nr. ${c.vatNumber} · Erstellt automatisch mit MyLittleCarDealership.`);
-    });
-    const filename = await saveGeneratedFile(DOCUMENTS_DIR, buffer);
-    const document = await prisma.generatedDocument.create({
-      data: {
-        vehicleId: invoice.saleDeal?.vehicleId ?? null,
-        documentType: "RECHNUNG",
-        title: `Gutschrift ${number} — ${invoice.saleDeal?.vehicle ? vehicleTitle(invoice.saleDeal.vehicle) : invoice.number}`,
-        filePath: filename,
-      },
-    });
-    await audit(req.user!.id, "INVOICE_CREDIT", "Invoice", credit.id, { creditFor: invoice.id, total: -total, reason });
-    return { invoice: credit, documentId: document.id };
+    const result = await withUploadCleanup((track) => prisma.$transaction(async (tx) => {
+      const cancelled = await tx.invoice.updateMany({ where: { id, status: { not: "STORNIERT" } }, data: { status: "STORNIERT" } });
+      if (!cancelled.count) return null;
+      const { number } = await allocateInvoiceIdentity(tx, "");
+      const buffer = await renderPdf((doc) => {
+        const b = new PdfBuilder(doc);
+        b.header(c, `Gutschrift ${number}`, new Date());
+        b.addressBlock(creditBuyer ? debtorLines(creditBuyer) : ["Käufer/in (Adresse nachtragen)"]);
+        b.paragraph(`Gutschrift zur Rechnung ${invoice.number} vom ${invoice.issuedAt ? formatDateDe(invoice.issuedAt) : "—"}.`);
+        b.keyValues([
+          ["Grund", reason],
+          ["Betrag", formatChf(total)],
+          ["davon MWST", formatChf(Number(invoice.vatAmount ?? 0))],
+        ]);
+        b.paragraph(
+          "Der gutgeschriebene Betrag wird auf dem Zahlungsweg der ursprünglichen Rechnung zurückerstattet bzw. mit offenen Beträgen verrechnet. Mit dieser Gutschrift ist die oben genannte Rechnung storniert.",
+        );
+        b.footerNote(`MWST-Nr. ${c.vatNumber} · Erstellt automatisch mit MyLittleCarDealership.`);
+      });
+      const filename = track(DOCUMENTS_DIR, await saveGeneratedFile(DOCUMENTS_DIR, buffer));
+      const credit = await tx.invoice.create({
+        data: {
+          number,
+          saleDealId: invoice.saleDealId,
+          subject: `Gutschrift zu Rechnung ${invoice.number}`,
+          status: "VERSANDT",
+          netAmount: invoice.netAmount?.negated(),
+          vatRate: invoice.vatRate,
+          vatAmount: invoice.vatAmount?.negated(),
+          feesAmount: invoice.feesAmount?.negated(),
+          feesDescription: invoice.feesDescription,
+          totalAmount: -total,
+          issuedAt: new Date(),
+          dueAt: new Date(),
+          isCredit: true,
+          reason,
+          creditForId: invoice.id,
+          pdfPath: filename,
+        },
+      });
+      const document = await tx.generatedDocument.create({
+        data: {
+          vehicleId: invoice.saleDeal?.vehicleId ?? null,
+          documentType: "RECHNUNG",
+          title: `Gutschrift ${number} — ${invoice.saleDeal?.vehicle ? vehicleTitle(invoice.saleDeal.vehicle) : invoice.number}`,
+          filePath: filename,
+        },
+      });
+      return { invoice: credit, documentId: document.id };
+    }));
+    if (!result) return reply.code(409).send({ error: "Diese Rechnung wurde bereits storniert." });
+    await audit(req.user!.id, "INVOICE_CREDIT", "Invoice", result.invoice.id, { creditFor: invoice.id, total: -total, reason });
+    return { ...result, invoice: serializeInvoiceAmounts(result.invoice) };
   });
 
   // ── Zahlungen (GwG-Check bei Bar ab CHF 100'000) ────────────────────────
 
   const paymentBody = z.object({
     direction: z.enum(["EINGANG", "AUSGANG"]).default("EINGANG"),
-    saleDealId: z.string().nullish(),
-    purchaseDealId: z.string().nullish(),
-    amount: z.number().positive(),
+    saleDealId: z.string().min(1).nullish(),
+    purchaseDealId: z.string().min(1).nullish(),
+    amount: z.number().min(0.01).max(9_999_999_999.99).multipleOf(0.01),
     method: z.enum(["BAR", "UEBERWEISUNG", "LEASING", "SONSTIGES"]).default("UEBERWEISUNG"),
-    paidAt: z.string().nullish(),
+    paidAt: z.string().pipe(z.coerce.date()).nullish(),
     notes: z.string().max(500).nullish(),
-    gwgIdentifiedAt: z.string().nullish(),
+    gwgIdentifiedAt: z.string().pipe(z.coerce.date()).nullish(),
     gwgIdDocument: z.string().trim().max(120).nullish(),
     gwgNotes: z.string().max(500).nullish(),
+  }).refine((body) => Boolean(body.saleDealId) !== Boolean(body.purchaseDealId), {
+    path: ["saleDealId"], message: "Eine Zahlung muss genau einem Verkaufs- oder Ankaufsvorgang zugeordnet sein.",
   });
 
   app.post("/payments", { preHandler: authGuard }, async (req, reply) => {
     const body = paymentBody.parse(req.body ?? {});
-    if (!body.saleDealId && !body.purchaseDealId) {
-      return reply.code(400).send({ error: "Zahlung muss einem Verkaufsvorgang oder Ankaufsvorgang zugeordnet sein." });
+    const paidAt = body.paidAt ?? new Date();
+    if (body.gwgIdentifiedAt && body.gwgIdentifiedAt > paidAt) {
+      return reply.code(400).send({ error: "Die Identitätsprüfung muss spätestens am Zahlungsdatum erfolgt sein." });
     }
-    // GwG (Art. 20 GwG): Barzahlung ab CHF 100'000 — Identität des Zahlers
-    // feststellen und dokumentieren (Meldepflicht MROS im Ausnahmefall).
-    if (body.method === "BAR" && body.direction === "EINGANG" && body.amount >= GWG_CASH_THRESHOLD) {
-      if (!body.gwgIdentifiedAt || !body.gwgIdDocument) {
-        return reply.code(400).send({
-          error: `Barzahlung ab CHF 100'000: Identitätsprüfung nötig (GwG). Bitte Datum der Identitätsfeststellung und Ausweisdokument erfassen.`,
+    const result = await prisma.$transaction(async (tx) => {
+      if (body.method === "BAR" && body.direction === "EINGANG") {
+        const { _sum } = await tx.payment.aggregate({
+          where: {
+            direction: "EINGANG", method: "BAR",
+            ...(body.saleDealId ? { saleDealId: body.saleDealId } : { purchaseDealId: body.purchaseDealId }),
+          },
+          _sum: { amount: true },
         });
+        if (round2(body.amount + Number(_sum.amount ?? 0)) >= GWG_CASH_THRESHOLD && (!body.gwgIdentifiedAt || !body.gwgIdDocument)) {
+          return null;
+        }
       }
+      const payment = await tx.payment.create({ data: { ...body, paidAt } });
+      if (payment.saleDealId) await syncInvoicePaymentStatus(tx, payment.saleDealId);
+      return payment;
+    }, { isolationLevel: "Serializable" });
+    if (!result) {
+      return reply.code(400).send({ error: "Barzahlungen ab insgesamt CHF 100'000 für diesen Vorgang erfordern Datum und Dokument der Identitätsprüfung." });
     }
-    const payment = await prisma.payment.create({
-      data: {
-        direction: body.direction,
-        saleDealId: body.saleDealId ?? null,
-        purchaseDealId: body.purchaseDealId ?? null,
-        amount: body.amount,
-        method: body.method,
-        paidAt: body.paidAt ? new Date(body.paidAt) : new Date(),
-        notes: body.notes ?? null,
-        gwgIdentifiedAt: body.gwgIdentifiedAt ? new Date(body.gwgIdentifiedAt) : null,
-        gwgIdDocument: body.gwgIdDocument ?? null,
-        gwgNotes: body.gwgNotes ?? null,
-      },
+    await audit(req.user!.id, "PAYMENT_CREATE", "Payment", result.id, {
+      direction: body.direction, amount: body.amount, method: body.method, gwg: Boolean(body.gwgIdentifiedAt),
     });
-
-    // Rechnung automatisch auf BEZAHLT setzen, wenn offener Betrag 0 erreicht.
-    if (payment.saleDealId && body.direction === "EINGANG") {
-      const invoice = await prisma.invoice.findFirst({
-        where: { saleDealId: payment.saleDealId, status: { in: ["VERSANDT", "TEILZAHLUNG", "ENTWURF"] }, isCredit: false },
-        orderBy: { createdAt: "desc" },
-        include: { saleDeal: { include: { payments: true } } },
-      });
-      if (invoice) {
-        const paid = invoice.saleDeal?.payments
-          .filter((p) => p.direction === "EINGANG")
-          .reduce((sum, p) => sum + Number(p.amount), 0) ?? 0;
-        const total = Number(invoice.totalAmount ?? 0);
-        await prisma.invoice.update({
-          where: { id: invoice.id },
-          data: { status: paid >= total ? "BEZAHLT" : paid > 0 ? "TEILZAHLUNG" : invoice.status },
-        });
-      }
-    }
-    await audit(req.user!.id, "PAYMENT_CREATE", "Payment", payment.id, {
-      direction: body.direction,
-      amount: body.amount,
-      method: body.method,
-      gwg: body.method === "BAR" && body.amount >= GWG_CASH_THRESHOLD,
-    });
-    return payment;
+    return { ...result, amount: Number(result.amount) };
   });
 
   app.delete("/payments/:id", { preHandler: authGuard }, async (req, reply) => {
     const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
-    await prisma.payment.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      const payment = await tx.payment.delete({ where: { id } });
+      if (payment.saleDealId) await syncInvoicePaymentStatus(tx, payment.saleDealId);
+    }, { isolationLevel: "Serializable" });
     await audit(req.user!.id, "PAYMENT_DELETE", "Payment", id);
     return reply.code(204).send();
   });
@@ -1079,7 +1121,7 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
       if (soldAt && soldAt.getFullYear() === year && salePrice != null) {
         umsatz += salePrice;
       }
-      if (v.sale?.soldAt || v.status === "ABGESCHLOSSEN") {
+      if (soldAt?.getFullYear() === year) {
         deckungsbeitrag.push({
           vehicleId: v.id,
           vehicleTitle: vehicleTitle(v),
@@ -1101,17 +1143,18 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
       where: { status: { in: ["VERKAUFT", "ABGESCHLOSSEN", "GEKAUFT", "AUFBEREITUNG", "VERKAUF"] } },
       include: {
         purchase: { include: { valuationItems: true, seller: { select: { type: true, firstName: true, lastName: true, companyName: true } } } },
-        sale: { include: { buyer: { select: { type: true, firstName: true, lastName: true, companyName: true } }, invoices: true, payments: true, addons: true } },
+        sale: { include: { buyer: { select: { type: true, firstName: true, lastName: true, companyName: true } }, invoices: { orderBy: [{ createdAt: "desc" }, { id: "desc" }] }, payments: true, addons: true } },
         workOrders: true,
       },
       orderBy: { createdAt: "asc" },
     });
 
     const esc = (v: unknown): string => {
-      const s = v == null ? "" : String(v);
-      return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      const text = v == null ? "" : String(v);
+      const safe = typeof v === "string" && /^(?:[\t\r\n]|\s*[=+@-])/.test(text) ? `'${text}` : text;
+      return /[;"\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
     };
-    const num = (v: unknown): string => (v == null ? "" : String(Math.round(Number(v) * 100) / 100));
+    const num = (v: unknown): number | null => (v == null ? null : round2(Number(v)));
     const iso = (d: Date | null | undefined): string => (d ? d.toISOString().slice(0, 10) : "");
 
     const lines: string[] = [
@@ -1127,7 +1170,7 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
       const paid = (v.sale?.payments ?? [])
         .filter((p) => p.direction === "EINGANG")
         .reduce((sum, p) => sum + Number(p.amount), 0);
-      const invoice = v.sale?.invoices.find((i) => !i.isCredit) ?? v.sale?.invoices[0];
+      const invoice = v.sale?.invoices.find((i) => !i.isCredit && i.status !== "STORNIERT") ?? v.sale?.invoices[0];
       const vat = invoice?.vatAmount != null ? Number(invoice.vatAmount) : salePrice != null ? round2(salePrice * 0.081 / 1.081) : null;
       lines.push(
         [
@@ -1149,7 +1192,7 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
           vat != null ? num(vat) : "",
           margin != null ? num(margin) : "",
           num(paid),
-        ].join(";"),
+        ].map(esc).join(";"),
       );
     }
     reply.header("Content-Type", "text/csv; charset=utf-8");

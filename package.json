@@ -14,12 +14,18 @@
     "dev:api": "npm run dev -w apps/api",
     "dev:web": "npm run dev -w apps/web",
     "build": "npm run build -w apps/api && npm run build -w apps/web",
-    "db:push": "npm run db:push -w apps/api",
+    "db:push": "prisma db push --schema apps/api/prisma/schema.prisma",
     "db:seed": "npm run db:seed -w apps/api",
-    "db:studio": "npm run db:studio -w apps/api",
+    "db:studio": "prisma studio --schema apps/api/prisma/schema.prisma",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "deepmerge-ts": "^8.0.2",
+      "effect": "^3.22.5"
+    }
   }
 }

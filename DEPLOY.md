@@ -13,8 +13,13 @@ ssh -i ~/.ssh/werkstatt_vps root@212.227.73.93
 git clone https://github.com/MyWebspacePro/MyLittleCarDealership.git /opt/mylittlecardealership
 cd /opt/mylittlecardealership
 
-# Domain + Zufallsgeheimnisse setzen, bauen, starten, Schema + Seed
+# Einmalig vor dem Start einen produktiven Administrator vorgeben
+read -r -p 'Admin-E-Mail: ' BOOTSTRAP_ADMIN_EMAIL
+read -rs -p 'Admin-Passwort (mindestens 16 Zeichen): ' BOOTSTRAP_ADMIN_PASSWORD
+printf '\n'
+export BOOTSTRAP_ADMIN_EMAIL BOOTSTRAP_ADMIN_PASSWORD
 bash deploy.sh mylittlecardealership.aiconso.eu
+unset BOOTSTRAP_ADMIN_EMAIL BOOTSTRAP_ADMIN_PASSWORD
 ```
 
 `deploy.sh` erledigt:
@@ -33,17 +38,12 @@ stellt Traefik danach automatisch aus.
 curl -s https://mylittlecardealership.aiconso.eu/api/health
 # → {"ok":true,...}
 
-curl -s -X POST https://mylittlecardealership.aiconso.eu/api/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"chef@mylittlecardealership.ch","password":"changeme"}'
-# → 200 + accessToken
-
 curl -s -o /dev/null -w '%{http_code}\n' \
   https://mylittlecardealership.aiconso.eu/api/users
 # → 401 (ohne Token)
 ```
 
-Danach im Browser einloggen und das Standard-Passwort ändern.
+Danach im Browser mit dem eingerichteten Administratorkonto anmelden.
 
 ### Update
 
@@ -77,10 +77,12 @@ docker compose -f docker-compose.vps.yml ps
 ## Lokaler Vollständiger Test (nginx + API + DB)
 
 ```bash
+export PRICECHECK_TOKEN=lokaler-test-token
 docker compose -f docker-compose.prod.yml up -d --build
 docker compose -f docker-compose.prod.yml exec -T api npx prisma db push --skip-generate
 docker compose -f docker-compose.prod.yml exec -T api npx tsx prisma/seed.ts
 # → http://localhost:8080
+SMOKE_ALLOW_DATA_CHANGES=1 node scripts/test-workflows.mjs
 ```
 
 Eigene Datenbank (`mld_db_data`), getrennt von der Entwicklungs-DB.

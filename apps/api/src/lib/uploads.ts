@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 export const UPLOADS_DIR = process.env.UPLOADS_DIR ?? path.resolve(process.cwd(), "uploads");
 export const PHOTOS_DIR = path.join(UPLOADS_DIR, "photos");
 export const DOCS_DIR = path.join(UPLOADS_DIR, "docs");
-// Lead-Posteingang: Fotos öffentlich, Fahrzeugausweis & sonstige Belege privat.
+// Dateien im Lead-Posteingang sind privat.
 export const LEADS_PHOTOS_DIR = path.join(UPLOADS_DIR, "leads", "photos");
 export const LEADS_DOCS_DIR = path.join(UPLOADS_DIR, "leads", "docs");
 // Server-generierte PDFs (Angebote, Verträge, Rechnungen, Tafeln …) — privat.
@@ -54,7 +54,24 @@ const MIME_BY_EXT: Record<string, string> = {
 };
 
 export class UploadError extends Error {
-  status = 400;
+  statusCode = 400;
+}
+
+export function isPhotoMime(mime: string): boolean {
+  return ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"].includes(mime);
+}
+
+export async function withUploadCleanup<T>(operation: (track: (dir: string, filename: string) => string) => Promise<T>): Promise<T> {
+  const saved: string[] = [];
+  try {
+    return await operation((dir, filename) => {
+      saved.push(path.join(dir, filename));
+      return filename;
+    });
+  } catch (err) {
+    await Promise.allSettled(saved.map((file) => unlink(file)));
+    throw err;
+  }
 }
 
 export async function saveUpload(
@@ -62,22 +79,25 @@ export async function saveUpload(
   buffer: Buffer,
   mimetype: string,
 ): Promise<string> {
-  const ext = EXT_BY_MIME[mimetype];
+  const ext = Object.hasOwn(EXT_BY_MIME, mimetype) ? EXT_BY_MIME[mimetype] : undefined;
   if (!ext) throw new UploadError("Dateityp nicht erlaubt (JPG, PNG, WebP, HEIC, PDF, Word, Excel, ZIP oder TXT)");
-  if (buffer.byteLength > MAX_FILE_BYTES) throw new UploadError("Datei zu gross (max. 8 MB)");
-  await mkdir(dir, { recursive: true });
-  // Zeitstempel-Praefix + kurze UUID: eindeutig, grob chronologisch sortierbar,
-  // nie dasselbe Ziel wie eine bestehende Datei (Cache-freundlich).
-  const filename = `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}${ext}`;
-  await writeFile(path.join(dir, filename), buffer);
-  return filename;
+  if (!buffer.length || buffer.length > MAX_FILE_BYTES) throw new UploadError("Datei ist leer oder zu gross (max. 8 MB)");
+  if (dir === PHOTOS_DIR || dir === LEADS_PHOTOS_DIR) {
+    const photoType = buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) ? "image/jpeg"
+      : buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? "image/png"
+      : buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP" ? "image/webp"
+      : buffer.toString("ascii", 4, 8) === "ftyp" && /^(heic|heix|hevc|hevx|heim|heis|mif1|msf1)$/.test(buffer.toString("ascii", 8, 12))
+        && (mimetype === "image/heic" || mimetype === "image/heif") ? mimetype : null;
+    if (photoType !== mimetype) throw new UploadError("Bitte ein gültiges JPG-, PNG-, WebP- oder HEIC-Bild auswählen");
+  }
+  return saveGeneratedFile(dir, buffer, ext);
 }
 
 /** Server-generierte Datei (z. B. PDF) mit fester Endung ablegen. */
 export async function saveGeneratedFile(dir: string, buffer: Buffer, ext = ".pdf"): Promise<string> {
   await mkdir(dir, { recursive: true });
-  const filename = `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}${ext}`;
-  await writeFile(path.join(dir, filename), buffer);
+  const filename = `${Date.now().toString(36)}-${randomUUID()}${ext}`;
+  await writeFile(path.join(dir, filename), buffer, { flag: "wx", mode: 0o600 });
   return filename;
 }
 

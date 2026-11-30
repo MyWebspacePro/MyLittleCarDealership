@@ -29,6 +29,7 @@ import {
   Upload,
 } from "lucide-react";
 import { api, apiDownload, apiBlob } from "../lib/api";
+import VehiclePhoto from "../components/VehiclePhoto";
 import {
   chf,
   formatDate,
@@ -1027,8 +1028,8 @@ export default function FahrzeugDetail() {
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
                   {vehicle.photos.map((photo, index) => (
                     <div key={photo.id} className="group relative">
-                      <img
-                        src={`/uploads/photos/${photo.filename}`}
+                      <VehiclePhoto
+                        filename={photo.filename}
                         alt={photo.originalName ?? "Fahrzeugfoto"}
                         className="aspect-square w-full rounded-xl object-cover ring-1 ring-slate-200"
                       />
@@ -2050,17 +2051,17 @@ export default function FahrzeugDetail() {
                                 {!inv.isCredit && inv.status !== "BEZAHLT" && inv.status !== "STORNIERT" ? (
                                   <>
                                     {inv.reminderLevel < 1 ? (
-                                      <Button size="sm" variant="secondary" onClick={() => reminderMutation.mutate({ invoiceId: inv.id, level: 1 })} disabled={reminderMutation.isPending}>
+                                      <Button size="sm" variant="secondary" onClick={() => reminderMutation.mutate({ invoiceId: inv.id, level: 1 })} disabled={reminderMutation.isPending || Boolean((inv.reminderDueAt ?? inv.dueAt) && new Date((inv.reminderDueAt ?? inv.dueAt)!).getTime() > Date.now())}>
                                         <Bell size={13} /> Erinnerung
                                       </Button>
                                     ) : null}
                                     {inv.reminderLevel === 1 ? (
-                                      <Button size="sm" variant="secondary" onClick={() => reminderMutation.mutate({ invoiceId: inv.id, level: 2 })} disabled={reminderMutation.isPending}>
+                                      <Button size="sm" variant="secondary" onClick={() => reminderMutation.mutate({ invoiceId: inv.id, level: 2 })} disabled={reminderMutation.isPending || Boolean((inv.reminderDueAt ?? inv.dueAt) && new Date((inv.reminderDueAt ?? inv.dueAt)!).getTime() > Date.now())}>
                                         <Bell size={13} /> 1. Mahnung
                                       </Button>
                                     ) : null}
                                     {inv.reminderLevel === 2 ? (
-                                      <Button size="sm" variant="secondary" onClick={() => reminderMutation.mutate({ invoiceId: inv.id, level: 3 })} disabled={reminderMutation.isPending}>
+                                      <Button size="sm" variant="secondary" onClick={() => reminderMutation.mutate({ invoiceId: inv.id, level: 3 })} disabled={reminderMutation.isPending || Boolean((inv.reminderDueAt ?? inv.dueAt) && new Date((inv.reminderDueAt ?? inv.dueAt)!).getTime() > Date.now())}>
                                         <Bell size={13} /> 2. Mahnung
                                       </Button>
                                     ) : null}

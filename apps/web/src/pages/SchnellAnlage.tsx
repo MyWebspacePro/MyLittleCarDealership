@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
@@ -42,15 +42,19 @@ async function downscaleImage(file: File, maxEdge: number): Promise<Blob> {
   try {
     const bitmap = await createImageBitmap(file);
     const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
-    if (scale >= 1) return file;
+    if (scale >= 1) {
+      bitmap.close();
+      return file;
+    }
     const w = Math.round(bitmap.width * scale);
     const h = Math.round(bitmap.height * scale);
     const canvas = document.createElement("canvas");
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext("2d");
+    ctx?.drawImage(bitmap, 0, 0, w, h);
+    bitmap.close();
     if (!ctx) return file;
-    ctx.drawImage(bitmap, 0, 0, w, h);
     const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.82));
     return blob ?? file;
   } catch {
@@ -82,12 +86,14 @@ export default function SchnellAnlage() {
 
   // Fahrzeugausweis
   const [ausweisFile, setAusweisFile] = useState<File | null>(null);
+  const [storedAusweis, setStoredAusweis] = useState<File | null>(null);
   const [ausweisStatus, setAusweisStatus] = useState<AusweisStatus>("idle");
   const [ausweisInfo, setAusweisInfo] = useState<string | null>(null);
   const [extracted, setExtracted] = useState<AusweisExtract | null>(null);
 
   // Fotos
-  const [photos, setPhotos] = useState<{ file: File; url: string; uploaded: boolean }[]>([]);
+  const [photos, setPhotos] = useState<{ id: string; url: string }[]>([]);
+  const photoUrls = useRef(new Set<string>());
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
 
   // Ankauf
@@ -98,6 +104,8 @@ export default function SchnellAnlage() {
 
   // Ergebnis
   const [vehicleId, setVehicleId] = useState<string | null>(null);
+  const [dealId, setDealId] = useState<string | null>(null);
+  const [sellerContactId, setSellerContactId] = useState<string | null>(null);
   const [contract, setContract] = useState<GeneratedDocumentInfo | null>(null);
 
   // Diktat (Web Speech API, wo verfügbar)
@@ -107,6 +115,14 @@ export default function SchnellAnlage() {
     () => typeof window !== "undefined" && Boolean((window as unknown as Record<string, unknown>).SpeechRecognition || (window as unknown as Record<string, unknown>).webkitSpeechRecognition),
     [],
   );
+  useEffect(() => {
+    const urls = photoUrls.current;
+    return () => {
+      recognitionRef.current?.stop();
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
+    };
+  }, []);
 
   function applyExtract(e: AusweisExtract) {
     setExtracted(e);
@@ -115,7 +131,9 @@ export default function SchnellAnlage() {
     if (e.make) setMake(e.make);
     if (e.model) setModel(e.model);
     if (e.variant) setVariant(e.variant);
-    if (e.firstRegistration) setFirstRegistration(e.firstRegistration.slice(0, 10));
+    if (e.firstRegistration && /^\d{4}(?:-\d{2}-\d{2})?$/.test(e.firstRegistration)) {
+      setFirstRegistration(e.firstRegistration.length === 4 ? `${e.firstRegistration}-01-01` : e.firstRegistration);
+    }
     if (e.color) setColor(e.color);
     if (e.fuel) setFuel(e.fuel);
     if (e.transmission) setTransmission(e.transmission);
@@ -123,14 +141,25 @@ export default function SchnellAnlage() {
     setLeasing(Boolean(e.leasing));
   }
 
-  async function onAusweisChosen(file: File | null) {
+  function onAusweisChosen(file: File | null) {
     if (!file) return;
-    setAusweisFile(file);
     setPageError(null);
+    if (file.size > MAX_FILE_BYTES) {
+      setPageError("Der Fahrzeugausweis ist grösser als 8 MB.");
+      return;
+    }
+    setAusweisFile(file);
+    setAusweisStatus("idle");
+    setAusweisInfo(null);
+    setExtracted(null);
+  }
+
+  async function readAusweis() {
+    if (!ausweisFile) return;
     setAusweisStatus("reading");
     setAusweisInfo(null);
     try {
-      const blob = await downscaleImage(file, 1280);
+      const blob = await downscaleImage(ausweisFile, 1280);
       const body = new FormData();
       body.append("ausweis", blob, "ausweis.jpg");
       const data = await api<AusweisExtract>("/ai/extract-ausweis", { method: "POST", body });
@@ -148,7 +177,7 @@ export default function SchnellAnlage() {
     }
   }
 
-  async function createVehicle(): Promise<string> {
+  async function saveVehicle(): Promise<string> {
     const body = {
       make: make.trim(),
       model: model.trim(),
@@ -164,7 +193,9 @@ export default function SchnellAnlage() {
       sellability,
       equipment,
     };
-    const v = await api<VehicleDetail>("/vehicles", { method: "POST", body: JSON.stringify(body) });
+    const v = await api<VehicleDetail>(vehicleId ? `/vehicles/${vehicleId}` : "/vehicles", {
+      method: vehicleId ? "PUT" : "POST", body: JSON.stringify(body),
+    });
     setVehicleId(v.id);
     return v.id;
   }
@@ -177,7 +208,14 @@ export default function SchnellAnlage() {
     }
     setBusy(true);
     try {
-      await createVehicle();
+      const id = await saveVehicle();
+      if (ausweisFile && ausweisFile !== storedAusweis) {
+        const body = new FormData();
+        body.append("kind", "FAHRZEUGAUSWEIS");
+        body.append("file", ausweisFile);
+        await api(`/vehicles/${id}/documents`, { method: "POST", body });
+        setStoredAusweis(ausweisFile);
+      }
       setStep(1);
     } catch (err) {
       setPageError(err instanceof Error ? err.message : "Anlegen fehlgeschlagen.");
@@ -198,10 +236,11 @@ export default function SchnellAnlage() {
         }
         const blob = await downscaleImage(file, 1600);
         const body = new FormData();
-        body.append("file", blob, file.name.replace(/\.[^.]+$/, "") + ".jpg");
+        body.append("file", blob, blob === file ? file.name : file.name.replace(/\.[^.]+$/, "") + ".jpg");
         const photo = await api<{ id: string; filename: string }>(`/vehicles/${vehicleId}/photos`, { method: "POST", body });
-        setPhotos((prev) => [...prev, { file, url: URL.createObjectURL(file), uploaded: true }]);
-        void photo;
+        const url = URL.createObjectURL(blob);
+        photoUrls.current.add(url);
+        setPhotos((prev) => [...prev, { id: photo.id, url }]);
       }
     } catch (err) {
       setPageError(err instanceof Error ? err.message : "Upload fehlgeschlagen.");
@@ -210,12 +249,20 @@ export default function SchnellAnlage() {
     }
   }
 
-  function removePhoto(index: number) {
-    setPhotos((prev) => {
-      const url = prev[index]?.url;
-      if (url) URL.revokeObjectURL(url);
-      return prev.filter((_, i) => i !== index);
-    });
+  async function removePhoto(photo: { id: string; url: string }) {
+    if (!vehicleId) return;
+    setUploadingPhotos(true);
+    setPageError(null);
+    try {
+      await api(`/vehicles/${vehicleId}/photos/${photo.id}`, { method: "DELETE" });
+      URL.revokeObjectURL(photo.url);
+      photoUrls.current.delete(photo.url);
+      setPhotos((prev) => prev.filter((entry) => entry.id !== photo.id));
+    } catch (err) {
+      setPageError(err instanceof Error ? err.message : "Foto konnte nicht entfernt werden.");
+    } finally {
+      setUploadingPhotos(false);
+    }
   }
 
   function toggleEquipment(item: string) {
@@ -259,6 +306,7 @@ export default function SchnellAnlage() {
 
   async function saveDetailsAndContinue() {
     if (!vehicleId) return;
+    if (dictating) stopDictation();
     setBusy(true);
     setPageError(null);
     try {
@@ -290,10 +338,14 @@ export default function SchnellAnlage() {
       setPageError("Bitte einen Ankaufspreis erfassen.");
       return;
     }
+    if (!sellerName.trim()) {
+      setPageError("Bitte den Namen der Verkäuferin oder des Verkäufers erfassen.");
+      return;
+    }
     setBusy(true);
     try {
-      let sellerId: string | null = null;
-      if (sellerName.trim()) {
+      let sellerId = sellerContactId;
+      if (!sellerId) {
         const contact = await api<{ id: string }>("/contacts", {
           method: "POST",
           body: JSON.stringify({
@@ -304,9 +356,10 @@ export default function SchnellAnlage() {
           }),
         });
         sellerId = contact.id;
+        setSellerContactId(sellerId);
       }
-      const deal = await api<{ id: string }>(`/vehicles/${vehicleId}/purchase`, {
-        method: "POST",
+      const deal = await api<{ id: string }>(dealId ? `/purchases/${dealId}` : `/vehicles/${vehicleId}/purchase`, {
+        method: dealId ? "PUT" : "POST",
         body: JSON.stringify({
           sellerId,
           channel: "PERSOENLICH",
@@ -314,7 +367,9 @@ export default function SchnellAnlage() {
           purchasePrice: Number(purchasePrice),
         }),
       });
+      setDealId(deal.id);
       const doc = await api<GeneratedDocumentInfo>(`/purchases/${deal.id}/contract-pdf`, { method: "POST" });
+      await api(`/purchases/${deal.id}`, { method: "PUT", body: JSON.stringify({ status: "ABGESCHLOSSEN" }) });
       setContract(doc);
       await apiDownload(`/documents/${doc.id}`, `${doc.title}.pdf`);
     } catch (err) {
@@ -382,13 +437,14 @@ export default function SchnellAnlage() {
                 <>
                   <Camera size={24} className="text-slate-400" />
                   <span className="text-sm font-medium text-slate-700">{ausweisFile ? "Ausweis erneut fotografieren" : "Ausweis fotografieren"}</span>
-                  <span className="text-xs text-slate-500">Stammnummer, Halter, Leasing u. a. werden automatisch übernommen.</span>
+                  <span className="text-xs text-slate-500">{ausweisFile?.name ?? "Foto im Fahrzeugdossier ablegen"}</span>
                 </>
               )}
               <input
                 type="file"
                 accept="image/*"
                 capture="environment"
+                disabled={busy || ausweisStatus === "reading"}
                 className="hidden"
                 onChange={(e) => {
                   void onAusweisChosen(e.target.files?.[0] ?? null);
@@ -396,6 +452,14 @@ export default function SchnellAnlage() {
                 }}
               />
             </label>
+            {ausweisFile && ausweisStatus !== "done" ? (
+              <div className="mt-2 space-y-1">
+                <Button type="button" size="sm" variant="secondary" onClick={() => void readAusweis()} disabled={busy || ausweisStatus === "reading"}>
+                  <Sparkles size={14} /> Mit KI auslesen
+                </Button>
+                <p className="text-xs text-slate-500">Für die Auslesung wird das Foto an den konfigurierten KI-Anbieter übertragen.</p>
+              </div>
+            ) : null}
             {ausweisInfo ? (
               <p className={`mt-2 text-xs ${ausweisStatus === "done" ? "text-emerald-700" : ausweisStatus === "unavailable" ? "text-amber-700" : "text-rose-600"}`}>
                 {ausweisInfo}
@@ -436,7 +500,7 @@ export default function SchnellAnlage() {
             </Field>
           </div>
 
-          <Button className="w-full" onClick={nextFromFahrzeug} disabled={busy}>
+          <Button className="w-full" onClick={nextFromFahrzeug} disabled={busy || ausweisStatus === "reading"}>
             {busy ? <Spinner label="Wird angelegt …" /> : <><ArrowRight size={16} /> Anlegen & weiter</>}
           </Button>
         </Card>
@@ -470,7 +534,8 @@ export default function SchnellAnlage() {
                   <button
                     type="button"
                     title="Entfernen"
-                    onClick={() => removePhoto(i)}
+                    disabled={uploadingPhotos}
+                    onClick={() => void removePhoto(p)}
                     className="absolute right-1 top-1 rounded bg-slate-950/70 p-1 text-white"
                   >
                     <Trash2 size={12} />

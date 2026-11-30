@@ -36,7 +36,7 @@ export async function providerRoutes(app: FastifyInstance): Promise<void> {
 
   app.put("/providers/:id", { preHandler: authGuard }, async (req, reply) => {
     const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
-    const body = providerSchema.partial().parse(req.body);
+    const body = providerSchema.partial().extend({ providerType: z.enum(PROVIDER_TYPES).optional() }).parse(req.body);
     const existing = await prisma.provider.findUnique({ where: { id } });
     if (!existing) return reply.code(404).send({ error: "Anbieter nicht gefunden" });
     const data: Record<string, unknown> = {};

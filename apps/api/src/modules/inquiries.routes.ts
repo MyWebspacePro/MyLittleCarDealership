@@ -40,6 +40,7 @@ const inquiryCreateSchema = z.object({
 });
 
 const inquiryUpdateSchema = inquiryCreateSchema.partial().extend({
+  channel: z.enum(INQUIRY_CHANNELS).optional(),
   resolvedAt: nullableDate,
 });
 
@@ -88,7 +89,11 @@ export async function inquiryRoutes(app: FastifyInstance): Promise<void> {
     const existing = await prisma.inquiry.findUnique({ where: { id } });
     if (!existing) return reply.code(404).send({ error: "Anfrage nicht gefunden" });
     const body = inquiryUpdateSchema.parse(req.body);
+    if (body.contactId && !(await prisma.contact.findUnique({ where: { id: body.contactId }, select: { id: true } }))) {
+      return reply.code(400).send({ error: "Kontakt nicht gefunden" });
+    }
     const data: Record<string, unknown> = {};
+    if (body.contactId !== undefined) data.contactId = body.contactId;
     if (body.contactName !== undefined) data.contactName = body.contactName ?? null;
     if (body.channel !== undefined) data.channel = body.channel;
     if (body.subject !== undefined) data.subject = body.subject ?? null;

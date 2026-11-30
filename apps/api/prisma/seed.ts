@@ -1,9 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 
-// Idempotenter Basis-Seed: legt den Musterhaendler und die drei Demo-Logins an.
-// ACHTUNG: Passwoerter bestehender Benutzer werden NICHT ueberschrieben — nur
-// beim Anlegen gesetzt. Der Seed kann also gefahrlos wiederholt werden.
+// Bestehende Benutzer und Stammdaten bleiben bei erneutem Start erhalten.
 const prisma = new PrismaClient();
 
 const DEMO_PASSWORD = "changeme";
@@ -15,6 +13,25 @@ const users = [
 ];
 
 async function main() {
+  if (process.env.REQUIRE_SECURE_CONFIG === "true") {
+    if (await prisma.user.count({ where: { role: "ADMIN", active: true } })) {
+      console.log("Aktiver Administrator vorhanden.");
+      return;
+    }
+    const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
+    const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password || password.length < 16 || Buffer.byteLength(password) > 72) {
+      throw new Error("Für die Ersteinrichtung BOOTSTRAP_ADMIN_EMAIL und ein Passwort mit mindestens 16 Zeichen und höchstens 72 UTF-8-Bytes setzen.");
+    }
+    const passwordHash = await bcrypt.hash(password, 10);
+    await prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({ data: { email, name: "Geschäftsleitung", passwordHash, role: "ADMIN" } });
+      await tx.auditLog.create({ data: { userId: user.id, entity: "User", entityId: user.id, action: "BOOTSTRAP_ADMIN" } });
+    }, { isolationLevel: "Serializable" });
+    console.log("Administrator für die Ersteinrichtung angelegt.");
+    return;
+  }
+
   await prisma.setting.upsert({
     where: { id: 1 },
     create: {
@@ -40,7 +57,7 @@ async function main() {
     await prisma.user.upsert({
       where: { email: u.email },
       create: { ...u, passwordHash },
-      update: { name: u.name, jobTitle: u.jobTitle, role: u.role, active: true },
+      update: {},
     });
   }
 

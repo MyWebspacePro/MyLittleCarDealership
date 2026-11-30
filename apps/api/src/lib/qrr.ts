@@ -16,10 +16,17 @@ export function mod10CheckDigit(digits: string): string {
 }
 
 /** 27-stellige QR-Referenz aus QR-IBAN + laufender Nummer. */
+export function isQrIban(value: string): boolean {
+  const compact = value.replace(/\s/g, "").toUpperCase();
+  if (!/^CH\d{2}3[01]\d{3}[A-Z0-9]{12}$/.test(compact)) return false;
+  const digits = compact.slice(4).replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55)) + "1217" + compact.slice(2, 4);
+  return BigInt(digits) % 97n === 1n;
+}
+
 export function buildQrReference(qrIban: string, counter: number): string {
   const compact = qrIban.replace(/\s/g, "").toUpperCase();
-  if (!/^CH\d{2}3\d{16}$/.test(compact)) {
-    throw new Error("Ungültiger QR-IBAN — bitte QR-IBAN in den Einstellungen prüfen (muss mit CH…3… beginnen).");
+  if (!isQrIban(compact)) {
+    throw new Error("Ungültiger QR-IBAN — bitte QR-IBAN in den Einstellungen prüfen.");
   }
   const qrIdd = compact.slice(4, 9); // 5 Stellen (Positionen 5-9)
   const sequence = String(counter).padStart(21, "0");

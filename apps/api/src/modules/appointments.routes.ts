@@ -31,13 +31,14 @@ const appointmentCreateSchema = z.object({
   vehicleId: z.preprocess((v) => (v === "" ? null : v), z.string().nullable().optional()),
   contactId: z.preprocess((v) => (v === "" ? null : v), z.string().nullable().optional()),
   type: z.enum(APPOINTMENT_TYPES).default("BESICHTIGUNG"),
-  title: z.string().min(1, "Titel fehlt").max(160),
-  startsAt: z.coerce.date(),
+  title: z.string().trim().min(1, "Titel fehlt").max(160),
+  startsAt: z.string().pipe(z.coerce.date()),
   endsAt: z.preprocess((v) => (v === "" || v === null ? null : v), z.coerce.date().nullable().optional()),
   notes: nullableText,
 });
 
 const appointmentUpdateSchema = appointmentCreateSchema.partial().extend({
+  type: z.enum(APPOINTMENT_TYPES).optional(),
   status: z.enum(APPOINTMENT_STATUSES).optional(),
 });
 
@@ -64,6 +65,9 @@ export async function appointmentRoutes(app: FastifyInstance): Promise<void> {
 
   app.post("/appointments", { preHandler: authGuard }, async (req, reply) => {
     const body = appointmentCreateSchema.parse(req.body);
+    if (body.endsAt && body.endsAt <= body.startsAt) {
+      return reply.code(400).send({ error: "Das Terminende muss nach dem Beginn liegen." });
+    }
     if (body.vehicleId && !(await prisma.vehicle.findUnique({ where: { id: body.vehicleId } }))) {
       return reply.code(400).send({ error: "Fahrzeug nicht gefunden" });
     }
@@ -94,6 +98,15 @@ export async function appointmentRoutes(app: FastifyInstance): Promise<void> {
     const existing = await prisma.appointment.findUnique({ where: { id } });
     if (!existing) return reply.code(404).send({ error: "Termin nicht gefunden" });
     const body = appointmentUpdateSchema.parse(req.body);
+    const startsAt = body.startsAt ?? existing.startsAt;
+    const endsAt = body.endsAt === undefined ? existing.endsAt : body.endsAt;
+    if (endsAt && endsAt <= startsAt) return reply.code(400).send({ error: "Das Terminende muss nach dem Beginn liegen." });
+    if (body.vehicleId && !(await prisma.vehicle.findUnique({ where: { id: body.vehicleId }, select: { id: true } }))) {
+      return reply.code(400).send({ error: "Fahrzeug nicht gefunden" });
+    }
+    if (body.contactId && !(await prisma.contact.findUnique({ where: { id: body.contactId }, select: { id: true } }))) {
+      return reply.code(400).send({ error: "Kontakt nicht gefunden" });
+    }
     const data: Record<string, unknown> = {};
     if (body.type !== undefined) data.type = body.type;
     if (body.title !== undefined) data.title = body.title.trim();
@@ -102,6 +115,7 @@ export async function appointmentRoutes(app: FastifyInstance): Promise<void> {
     if (body.status !== undefined) data.status = body.status;
     if (body.notes !== undefined) data.notes = body.notes ?? null;
     if (body.contactId !== undefined) data.contactId = body.contactId ?? null;
+    if (body.vehicleId !== undefined) data.vehicleId = body.vehicleId ?? null;
     const appointment = await prisma.appointment.update({ where: { id }, data });
     await audit(req.user!.id, "UPDATE", "Appointment", id, { fields: Object.keys(data) });
     return appointment;

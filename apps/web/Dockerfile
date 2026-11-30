@@ -7,7 +7,7 @@ COPY apps/web/package.json apps/web/
 RUN npm ci
 
 COPY apps/web apps/web
-RUN cd apps/web && npx vite build
+RUN npm run build -w apps/web
 
 # ── Runtime-Stage: nginx statisch + API-Proxy ────────────────
 FROM nginx:alpine

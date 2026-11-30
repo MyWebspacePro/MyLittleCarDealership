@@ -29,7 +29,7 @@ import { priceCheckRoutes } from "./modules/pricecheck.routes.js";
 
 export async function buildApp() {
   const app = Fastify({
-    logger: { level: process.env.LOG_LEVEL ?? "info" },
+    logger: { level: process.env.LOG_LEVEL ?? "info", redact: ["req.headers.authorization", "req.headers.cookie", "req.headers.x-service-token", "res.headers.set-cookie"] },
     bodyLimit: 10 * 1024 * 1024, // 10 MB (später: Fahrzeugfotos, Dokumente)
     // Nur private Netze vertrauen (Docker/Bridge, Traefik). Damit stimmt
     // req.protocol hinter dem TLS-Traefik, ohne dass X-Forwarded-For von
@@ -67,6 +67,11 @@ export async function buildApp() {
 
   app.get("/api/health", async () => ({ ok: true, ts: new Date().toISOString() }));
 
+  app.addHook("onSend", async (req, reply) => {
+    reply.header("X-Content-Type-Options", "nosniff");
+    if (!req.url.startsWith("/api/public/")) reply.header("Cache-Control", "private, no-store");
+  });
+
   app.setErrorHandler((err: FastifyError, req, reply) => {
     if (err instanceof ZodError) {
       return reply.code(400).send({
@@ -83,7 +88,8 @@ export async function buildApp() {
       if (err.code === "P2025") {
         return reply.code(404).send({ error: "Nicht gefunden" });
       }
-      req.log.error({ prismaCode: err.code }, err.message);
+      req.log.warn({ prismaCode: err.code }, "Datenbankoperation fehlgeschlagen");
+      if (err.code === "P2034") return reply.code(409).send({ error: "Der Datensatz wurde gleichzeitig geändert. Bitte erneut versuchen." });
       return reply.code(409).send({ error: "Datensatz konnte nicht gespeichert werden" });
     }
     req.log.error(err);

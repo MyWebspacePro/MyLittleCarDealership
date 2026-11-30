@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
-import { prisma } from "../lib/prisma.js";
+import { prisma, type TransactionClient } from "../lib/prisma.js";
 import { audit } from "../lib/audit.js";
 import { env } from "../env.js";
 import {
@@ -17,9 +17,12 @@ import {
 } from "../plugins/auth.js";
 
 const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
+  email: z.string().trim().email().max(254),
+  password: z.string().min(1).max(1024),
 });
+
+export const passwordSchema = z.string().min(8, "Passwort: mindestens 8 Zeichen")
+  .refine((password) => Buffer.byteLength(password) <= 72, "Passwort: höchstens 72 UTF-8-Bytes");
 
 // Fester bcrypt-Hash (cost 10) fuer den Vergleich bei unbekannten oder inaktiven
 // Konten. Verhindert, dass die Antwortzeit verraet, welche E-Mail-Adressen
@@ -34,7 +37,7 @@ const DUMMY_PASSWORD_HASH = "$2a$10$r2MWaF8cGCRkxo9TIscNnuzXgi0ReIFi2rpb/3icwOfd
 function setRefreshCookie(reply: FastifyReply, token: string, req: FastifyRequest): void {
   reply.setCookie(REFRESH_COOKIE, token, {
     httpOnly: true,
-    secure: req.protocol === "https",
+    secure: env.COOKIE_SECURE || req.protocol === "https",
     sameSite: "strict",
     path: "/api/auth",
     maxAge: Math.floor(ttlToMs(env.REFRESH_TOKEN_TTL) / 1000),
@@ -44,7 +47,7 @@ function setRefreshCookie(reply: FastifyReply, token: string, req: FastifyReques
 function clearRefreshCookie(reply: FastifyReply, req: FastifyRequest): void {
   reply.clearCookie(REFRESH_COOKIE, {
     httpOnly: true,
-    secure: req.protocol === "https",
+    secure: env.COOKIE_SECURE || req.protocol === "https",
     sameSite: "strict",
     path: "/api/auth",
   });
@@ -58,11 +61,11 @@ function meta(req: FastifyRequest): { userAgent: string | null; ip: string } {
 }
 
 /** Neue Session + passenden Refresh-Token erzeugen und in der DB ablegen. */
-async function createSession(userId: string, req: FastifyRequest): Promise<{ sid: string; token: string }> {
+async function createSession(tx: TransactionClient, userId: string, req: FastifyRequest): Promise<{ sid: string; token: string }> {
   const sid = crypto.randomUUID();
   const token = signRefreshToken(sid);
   const { userAgent, ip } = meta(req);
-  await prisma.session.create({
+  await tx.session.create({
     data: { id: sid, userId, tokenHash: hashToken(token), userAgent, ip, expiresAt: refreshExpiry() },
   });
   return { sid, token };
@@ -85,12 +88,17 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     max: 5,
     timeWindow: "1 minute",
     keyGenerator: (req: { body?: unknown; ip: string }) => {
-      const email = (req.body as { email?: string } | undefined)?.email;
-      return (email ?? req.ip).toLowerCase();
+      const email = (req.body as { email?: unknown } | undefined)?.email;
+      return typeof email === "string" && email.length <= 254 ? email.trim().toLowerCase() : req.ip;
     },
   };
 
+  const loginIpLimit = app.createRateLimit({ max: 40, timeWindow: "1 minute" });
   app.post("/login", { config: { rateLimit: loginRateLimit } }, async (req, reply) => {
+    const limit = await loginIpLimit(req);
+    if (!limit.isAllowed && limit.isExceeded) {
+      return reply.code(429).send({ error: "Zu viele Anmeldeversuche" });
+    }
     const body = loginSchema.parse(req.body);
     const user = await prisma.user.findUnique({ where: { email: body.email.toLowerCase() } });
     // Immer vergleichen — auch bei unbekanntem Konto (Dummy-Hash), damit die
@@ -99,17 +107,25 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     if (!user || !user.active || !passwordOk) {
       return reply.code(401).send({ error: "E-Mail oder Passwort falsch" });
     }
-    const tokenUser = { id: user.id, email: user.email, name: user.name, role: user.role };
-    const { sid, token } = await createSession(user.id, req);
+    const session = await prisma.$transaction(async (tx) => {
+      const stillValid = await tx.user.findFirst({
+        where: { id: user.id, active: true, passwordHash: user.passwordHash },
+        select: { id: true, email: true, name: true, role: true },
+      });
+      if (!stillValid) return null;
+      return { user: stillValid, ...await createSession(tx, user.id, req) };
+    }, { isolationLevel: "Serializable" });
+    if (!session) return reply.code(401).send({ error: "E-Mail oder Passwort falsch" });
+    const { sid, token, user: tokenUser } = session;
     setRefreshCookie(reply, token, req);
     await audit(user.id, "LOGIN", "User", user.id, undefined, req.ip);
     // Refresh-Token nur im Cookie, nie im JSON.
     return { accessToken: signAccessToken(tokenUser, sid), user: tokenUser };
   });
 
-  app.post("/refresh", async (req, reply) => {
+  app.post("/refresh", { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } }, async (req, reply) => {
     const token = req.cookies[REFRESH_COOKIE];
-    if (!token) return reply.code(400).send({ error: "refreshToken fehlt" });
+    if (!token) return reply.code(401).send({ error: "Keine Sitzung vorhanden" });
 
     let sid: string;
     try {
@@ -125,26 +141,22 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(401).send({ error: "Sitzung abgelaufen, bitte neu einloggen" });
     }
 
-    // Hash passt nicht -> Token geaendert oder aus einer anderen Quelle.
-    if (session.tokenHash !== hashToken(token)) {
-      const n = await revokeAllSessions(session.userId);
-      await audit(session.userId, "SESSION_FORGED", "Session", session.id);
+    const now = new Date();
+    if (session.revokedAt || session.expiresAt <= now) {
       clearRefreshCookie(reply, req);
-      return reply.code(401).send({ error: `Sitzung aus Sicherheitsgruenden beendet (${n})` });
+      return reply.code(401).send({ error: "Sitzung abgelaufen, bitte neu einloggen" });
     }
 
-    // Session wurde bereits rotiert, das alte Token wird erneut benutzt:
-    // das ist der klassische Diebstahl-Nachweis -> alles sperren.
-    if (session.revokedAt) {
+    const tokenHash = hashToken(token);
+    if (session.tokenHash !== tokenHash) {
+      // Parallel eingetroffene Refreshes dürfen das gültige Browser-Cookie nicht löschen.
+      if (now.getTime() - session.lastUsedAt.getTime() < 5_000) {
+        return reply.code(409).send({ error: "Sitzung wurde gerade erneuert" });
+      }
       await revokeAllSessions(session.userId);
       await audit(session.userId, "SESSION_REUSE_DETECTED", "Session", session.id);
       clearRefreshCookie(reply, req);
       return reply.code(401).send({ error: "Sitzung aus Sicherheitsgruenden beendet" });
-    }
-
-    if (session.expiresAt < new Date()) {
-      clearRefreshCookie(reply, req);
-      return reply.code(401).send({ error: "Sitzung abgelaufen, bitte neu einloggen" });
     }
 
     const user = await prisma.user.findUnique({ where: { id: session.userId } });
@@ -154,28 +166,22 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const tokenUser = { id: user.id, email: user.email, name: user.name, role: user.role };
-    const next = await createSession(user.id, req);
-
-    // Rotation: alte Session sperren, neue anlegen — atomar.
-    await prisma.$transaction([
-      prisma.session.update({
-        where: { id: session.id },
-        data: { revokedAt: new Date(), lastUsedAt: new Date(), replacedBy: next.sid },
-      }),
-    ]);
-    setRefreshCookie(reply, next.token, req);
-    return { accessToken: signAccessToken(tokenUser, next.sid), user: tokenUser };
+    const nextToken = signRefreshToken(sid);
+    const rotated = await prisma.session.updateMany({
+      where: { id: sid, tokenHash, revokedAt: null, expiresAt: { gt: now }, user: { active: true } },
+      data: { tokenHash: hashToken(nextToken), lastUsedAt: now, expiresAt: refreshExpiry() },
+    });
+    if (!rotated.count) return reply.code(409).send({ error: "Sitzung wurde gerade erneuert" });
+    setRefreshCookie(reply, nextToken, req);
+    return { accessToken: signAccessToken(tokenUser, sid), user: tokenUser };
   });
 
   app.post("/logout", async (req, reply) => {
     const token = req.cookies[REFRESH_COOKIE];
     if (token) {
-      try {
-        const { sid } = verifyRefreshToken(token);
-        await prisma.session.updateMany({ where: { id: sid }, data: { revokedAt: new Date() } });
-      } catch {
-        // Ungültiges Token: Cookie trotzdem entfernen.
-      }
+      let sid: string | undefined;
+      try { sid = verifyRefreshToken(token).sid; } catch { /* Cookie trotzdem entfernen. */ }
+      if (sid) await prisma.session.updateMany({ where: { id: sid, revokedAt: null }, data: { revokedAt: new Date() } });
     }
     clearRefreshCookie(reply, req);
     return { ok: true };
@@ -186,28 +192,28 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     return { id, email, name, role };
   });
 
-  app.put("/password", { preHandler: authGuard }, async (req, reply) => {
+  app.put("/password", {
+    preHandler: authGuard,
+    config: { rateLimit: { max: 5, timeWindow: "1 minute", keyGenerator: (req) => req.user?.id ?? req.ip } },
+  }, async (req, reply) => {
     const body = z
       .object({
-        currentPassword: z.string().min(1),
-        newPassword: z.string().min(8, "Neues Passwort: mindestens 8 Zeichen"),
+        currentPassword: z.string().min(1).max(1024),
+        newPassword: passwordSchema,
       })
       .parse(req.body);
     const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
     if (!user || !(await bcrypt.compare(body.currentPassword, user.passwordHash))) {
       return reply.code(400).send({ error: "Aktuelles Passwort ist falsch" });
     }
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { passwordHash: await bcrypt.hash(body.newPassword, 10) },
-    });
-    // Alle anderen Sessions beenden — ein geklautes Token wird so wertlos.
-    // Die aktuelle bleibt bestehen, damit niemand ausgesperrt wird.
-    const currentSid = req.user!.sid;
-    await prisma.session.updateMany({
-      where: { userId: user.id, revokedAt: null, ...(currentSid ? { NOT: { id: currentSid } } : {}) },
-      data: { revokedAt: new Date() },
-    });
+    const passwordHash = await bcrypt.hash(body.newPassword, 10);
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: user.id, passwordHash: user.passwordHash }, data: { passwordHash } }),
+      prisma.session.updateMany({
+        where: { userId: user.id, revokedAt: null, NOT: { id: req.user!.sid } },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
     await audit(user.id, "PASSWORD_CHANGE", "User", user.id);
     return { ok: true };
   });

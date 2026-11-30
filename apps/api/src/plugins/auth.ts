@@ -4,6 +4,7 @@ import jwt from "jsonwebtoken";
 import type { SignOptions } from "jsonwebtoken";
 import type { Role } from "@prisma/client";
 import { env } from "../env.js";
+import { prisma } from "../lib/prisma.js";
 
 export interface TokenUser {
   id: string;
@@ -31,11 +32,13 @@ export function signAccessToken(u: TokenUser, sid: string): string {
 }
 
 export function signRefreshToken(sid: string): string {
-  return jwt.sign({ sid }, env.JWT_REFRESH_SECRET, { expiresIn: REFRESH_TTL });
+  return jwt.sign({ sid }, env.JWT_REFRESH_SECRET, { expiresIn: REFRESH_TTL, jwtid: crypto.randomUUID() });
 }
 
 export function verifyRefreshToken(token: string): { sid: string } {
-  return jwt.verify(token, env.JWT_REFRESH_SECRET) as { sid: string };
+  const payload = jwt.verify(token, env.JWT_REFRESH_SECRET, { algorithms: ["HS256"] });
+  if (typeof payload === "string" || typeof payload.sid !== "string") throw new Error("Ungültige Sitzung");
+  return { sid: payload.sid };
 }
 
 /** Nur der Hash des Tokens wird in der DB gespeichert, nie das Token selbst. */
@@ -62,13 +65,24 @@ export async function authGuard(req: FastifyRequest, reply: FastifyReply): Promi
     reply.code(401).send({ error: "Nicht eingeloggt" });
     return;
   }
+  let payload: string | jwt.JwtPayload;
   try {
-    // Nur die bekannten Felder uebernehmen -> kein "sid" oder "iat" nach aussen.
-    const p = jwt.verify(header.slice(7), env.JWT_SECRET) as TokenUser & { sid?: string };
-    req.user = { id: p.id, email: p.email, name: p.name, role: p.role, sid: p.sid };
+    payload = jwt.verify(header.slice(7), env.JWT_SECRET, { algorithms: ["HS256"] });
   } catch {
     reply.code(401).send({ error: "Ungültige oder abgelaufene Sitzung" });
+    return;
   }
+  const session = typeof payload !== "string" && typeof payload.sid === "string" && typeof payload.id === "string"
+    ? await prisma.session.findFirst({
+        where: { id: payload.sid, userId: payload.id, revokedAt: null, expiresAt: { gt: new Date() }, user: { active: true } },
+        select: { id: true, user: { select: { id: true, email: true, name: true, role: true } } },
+      })
+    : null;
+  if (!session) {
+    reply.code(401).send({ error: "Ungültige oder abgelaufene Sitzung" });
+    return;
+  }
+  req.user = { ...session.user, sid: session.id };
 }
 
 export function requireRole(...roles: Role[]) {

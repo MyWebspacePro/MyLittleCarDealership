@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -17,6 +17,7 @@ import {
   saveUpload,
   sanitizeOriginalName,
   MAX_FILE_BYTES,
+  withUploadCleanup,
 } from "../lib/uploads.js";
 
 const LEAD_STATUSES = ["NEU", "GEPRUEFT", "UEBERNOMMEN", "VERWORFEN"] as const;
@@ -53,7 +54,8 @@ const leadCreateSchema = z.object({
 });
 
 const leadUpdateSchema = leadCreateSchema.partial().extend({
-  status: z.enum(LEAD_STATUSES).optional(),
+  channel: z.enum(PURCHASE_CHANNELS).optional(),
+  status: z.enum(["NEU", "GEPRUEFT", "VERWORFEN"]).optional(),
 });
 
 const contactInputSchema = z.object({
@@ -150,7 +152,7 @@ export async function leadRoutes(app: FastifyInstance): Promise<void> {
     const body = leadUpdateSchema.parse(req.body);
     const existing = await prisma.purchaseLead.findUnique({ where: { id } });
     if (!existing) return reply.code(404).send({ error: "Anfrage nicht gefunden" });
-    if (existing.status === "UEBERNOMMEN" && body.status && body.status !== "UEBERNOMMEN") {
+    if (existing.status === "UEBERNOMMEN" && body.status) {
       return reply.code(400).send({ error: "Übernommene Anfragen können nicht zurückgesetzt werden" });
     }
     const data: Record<string, unknown> = {};
@@ -164,7 +166,10 @@ export async function leadRoutes(app: FastifyInstance): Promise<void> {
     if (body.status !== undefined) data.status = body.status;
     if (body.assignedToId !== undefined) data.assignedToId = body.assignedToId ?? null;
 
-    const lead = await prisma.purchaseLead.update({ where: { id }, data });
+    const lead = await prisma.purchaseLead.update({
+      where: { id, ...(body.status ? { status: { not: "UEBERNOMMEN" } } : {}) },
+      data,
+    });
     await audit(req.user!.id, "UPDATE", "PurchaseLead", id, { fields: Object.keys(data) });
     return lead;
   });
@@ -176,7 +181,10 @@ export async function leadRoutes(app: FastifyInstance): Promise<void> {
     if (lead.status === "UEBERNOMMEN") {
       return reply.code(400).send({ error: "Übernommene Anfragen gehören zu einem Fahrzeug und können nicht gelöscht werden" });
     }
-    await prisma.purchaseLead.delete({ where: { id } });
+    const deleted = await prisma.purchaseLead.delete({ where: { id, status: { not: "UEBERNOMMEN" } }, include: { files: true } });
+    await Promise.allSettled(deleted.files.filter((file) => isSafeFilename(file.filename)).map((file) =>
+      unlink(path.join(file.kind === "FOTO" ? LEADS_PHOTOS_DIR : LEADS_DOCS_DIR, file.filename)),
+    ));
     await audit(req.user!.id, "DELETE", "PurchaseLead", id);
     return { ok: true };
   });
@@ -217,7 +225,6 @@ export async function leadRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete("/leads/:id/files/:fileId", { preHandler: authGuard }, async (req, reply) => {
     const { id, fileId } = z.object({ id: z.string().min(1), fileId: z.string().min(1) }).parse(req.params);
-    const { unlink } = await import("node:fs/promises");
     const file = await prisma.leadFile.findFirst({ where: { id: fileId, leadId: id } });
     if (!file) return reply.code(404).send({ error: "Datei nicht gefunden" });
     await prisma.leadFile.delete({ where: { id: file.id } });
@@ -254,112 +261,119 @@ export async function leadRoutes(app: FastifyInstance): Promise<void> {
     }
     const body = convertSchema.parse(req.body);
 
-    // Kontakt: bestehender verknüpft, neuer angelegt oder keiner.
-    let contactId: string | null = body.contactId ?? null;
-    if (!contactId && body.contact) {
-      const c = body.contact;
-      const contact = await prisma.contact.create({
-        data: {
-          type: c.type,
-          firstName: c.firstName?.trim() || null,
-          lastName: c.lastName?.trim() || null,
-          companyName: c.companyName?.trim() || null,
-          phone: c.phone?.trim() || null,
-          mobile: c.mobile?.trim() || lead.sellerPhone,
-          email: c.email?.trim() || lead.sellerEmail,
-          street: c.street?.trim() || null,
-          zip: c.zip?.trim() || null,
-          city: c.city?.trim() || null,
-        },
+    if (body.contactId && !(await prisma.contact.findUnique({ where: { id: body.contactId }, select: { id: true } }))) {
+      return reply.code(400).send({ error: "Verkäufer-Kontakt nicht gefunden" });
+    }
+    const chassisNumber = body.vehicle.chassisNumber?.trim();
+    if (chassisNumber && await prisma.vehicle.findUnique({ where: { chassisNumber }, select: { id: true } })) {
+      return reply.code(409).send({ error: "Stammnummer ist bereits erfasst" });
+    }
+    const result = await withUploadCleanup((track) => prisma.$transaction(async (tx) => {
+      const claimed = await tx.purchaseLead.updateMany({
+        where: { id, status: { not: "UEBERNOMMEN" } },
+        data: { status: "UEBERNOMMEN" },
       });
-      contactId = contact.id;
-    } else if (contactId) {
-      const contact = await prisma.contact.findUnique({ where: { id: contactId } });
-      if (!contact) return reply.code(400).send({ error: "Verkäufer-Kontakt nicht gefunden" });
-    }
-
-    if (body.vehicle.chassisNumber) {
-      const clash = await prisma.vehicle.findUnique({ where: { chassisNumber: body.vehicle.chassisNumber } });
-      if (clash) return reply.code(409).send({ error: "Stammnummer ist bereits erfasst" });
-    }
-
-    const vehicle = await prisma.vehicle.create({
-      data: {
-        status: "ANGEFRAGT",
-        make: body.vehicle.make.trim(),
-        model: body.vehicle.model.trim(),
-        variant: body.vehicle.variant?.trim() || lead.variant,
-        chassisNumber: body.vehicle.chassisNumber?.trim() || null,
-        firstRegistration: body.vehicle.firstRegistration ?? (lead.year ? new Date(lead.year, 0, 1) : null),
-        mileageKm: body.vehicle.mileageKm ?? lead.mileageKm,
-        targetSalePrice: body.vehicle.targetSalePrice ?? null,
-        // Erstkontakt-Notiz als Grundlage für Exposé & Kalkulation.
-        description: lead.message ?? null,
-      },
-    });
-
-    const notesParts: string[] = [];
-    if (lead.askingPrice != null) notesParts.push(`Preisvorstellung des Verkäufers: ${lead.askingPrice} CHF`);
-    if (lead.message) notesParts.push(lead.message);
-    const deal = await prisma.purchaseDeal.create({
-      data: {
-        vehicleId: vehicle.id,
-        sellerId: contactId,
-        channel: lead.channel,
-        notes: notesParts.join("\n\n") || null,
-      },
-    });
-
-    // Dateien mitnehmen: Fotos werden Fahrzeugfotos, Belege Fahrzeug-Dokumente.
-    for (const file of lead.files) {
-      const sourceDir = file.kind === "FOTO" ? LEADS_PHOTOS_DIR : LEADS_DOCS_DIR;
-      const buffer = await readFile(path.join(sourceDir, file.filename)).catch(() => null);
-      if (!buffer) continue;
-      const ext = path.extname(file.filename);
-      if (file.kind === "FOTO") {
-        const filename = await saveGeneratedFile(PHOTOS_DIR, buffer, ext);
-        const max = await prisma.vehiclePhoto.aggregate({ where: { vehicleId: vehicle.id }, _max: { sortOrder: true } });
-        await prisma.vehiclePhoto.create({
+      if (!claimed.count) return null;
+      // Kontakt: bestehender verknüpft, neuer angelegt oder keiner.
+      let contactId: string | null = body.contactId ?? null;
+      if (!contactId && body.contact) {
+        const c = body.contact;
+        const contact = await tx.contact.create({
           data: {
-            vehicleId: vehicle.id,
-            filename,
-            originalName: file.originalName,
-            sortOrder: (max._max.sortOrder ?? -1) + 1,
+            type: c.type,
+            firstName: c.firstName?.trim() || null,
+            lastName: c.lastName?.trim() || null,
+            companyName: c.companyName?.trim() || null,
+            phone: c.phone?.trim() || null,
+            mobile: c.mobile?.trim() || lead.sellerPhone,
+            email: c.email?.trim() || lead.sellerEmail,
+            street: c.street?.trim() || null,
+            zip: c.zip?.trim() || null,
+            city: c.city?.trim() || null,
           },
         });
-      } else {
-        const filename = await saveGeneratedFile(DOCS_DIR, buffer, ext);
-        await prisma.vehicleDocument.create({
+        contactId = contact.id;
+      }
+
+      const vehicle = await tx.vehicle.create({
+        data: {
+          status: "ANGEFRAGT",
+          make: body.vehicle.make.trim(),
+          model: body.vehicle.model.trim(),
+          variant: body.vehicle.variant?.trim() || lead.variant,
+          chassisNumber: body.vehicle.chassisNumber?.trim() || null,
+          firstRegistration: body.vehicle.firstRegistration ?? (lead.year ? new Date(lead.year, 0, 1) : null),
+          mileageKm: body.vehicle.mileageKm ?? lead.mileageKm,
+          targetSalePrice: body.vehicle.targetSalePrice ?? null,
+        },
+      });
+
+      const notesParts: string[] = [];
+      if (lead.askingPrice != null) notesParts.push(`Preisvorstellung des Verkäufers: ${lead.askingPrice} CHF`);
+      if (lead.message) notesParts.push(lead.message);
+      const deal = await tx.purchaseDeal.create({
+        data: {
+          vehicleId: vehicle.id,
+          sellerId: contactId,
+          channel: lead.channel,
+          notes: notesParts.join("\n\n") || null,
+        },
+      });
+
+      // Dateien mitnehmen: Fotos werden Fahrzeugfotos, Belege Fahrzeug-Dokumente.
+      let sortOrder = 0;
+      for (const file of lead.files) {
+        if (!isSafeFilename(file.filename)) continue;
+        const sourceDir = file.kind === "FOTO" ? LEADS_PHOTOS_DIR : LEADS_DOCS_DIR;
+        const buffer = await readFile(path.join(sourceDir, file.filename)).catch(() => null);
+        if (!buffer) continue;
+        const ext = path.extname(file.filename);
+        if (file.kind === "FOTO") {
+          const filename = track(PHOTOS_DIR, await saveGeneratedFile(PHOTOS_DIR, buffer, ext));
+          await tx.vehiclePhoto.create({
+            data: {
+              vehicleId: vehicle.id,
+              filename,
+              originalName: file.originalName,
+              sortOrder: sortOrder++,
+            },
+          });
+        } else {
+          const filename = track(DOCS_DIR, await saveGeneratedFile(DOCS_DIR, buffer, ext));
+          await tx.vehicleDocument.create({
+            data: {
+              vehicleId: vehicle.id,
+              kind: file.kind === "FAHRZEUGAUSWEIS" ? "FAHRZEUGAUSWEIS" : "SONSTIGES",
+              filename,
+              originalName: file.originalName,
+            },
+          });
+        }
+      }
+
+      await tx.purchaseLead.update({
+        where: { id },
+        data: { status: "UEBERNOMMEN", vehicleId: vehicle.id },
+      });
+      // CRM-Historie: der Lead (Erstkontakt) erscheint in der Kunden-Timeline.
+      if (contactId) {
+        await tx.communicationLog.create({
           data: {
+            contactId,
             vehicleId: vehicle.id,
-            kind: file.kind === "FAHRZEUGAUSWEIS" ? "FAHRZEUGAUSWEIS" : "SONSTIGES",
-            filename,
-            originalName: file.originalName,
+            channel: lead.channel,
+            direction: "EINGANG",
+            subject: `Ankaufsanfrage (${lead.channel})`,
+            body: lead.message,
+            source: lead.channel === "WEBFORM" ? "WEBFORM" : "MANUAL",
+            createdById: req.user!.id,
           },
         });
       }
-    }
-
-    await prisma.purchaseLead.update({
-      where: { id },
-      data: { status: "UEBERNOMMEN", vehicleId: vehicle.id },
-    });
-    // CRM-Historie: der Lead (Erstkontakt) erscheint in der Kunden-Timeline.
-    if (contactId) {
-      await prisma.communicationLog.create({
-        data: {
-          contactId,
-          vehicleId: vehicle.id,
-          channel: lead.channel,
-          direction: "EINGANG",
-          subject: `Ankaufsanfrage (${lead.channel})`,
-          body: lead.message,
-          source: lead.channel === "WEBFORM" ? "WEBFORM" : "MANUAL",
-          createdById: req.user!.id,
-        },
-      });
-    }
-    await audit(req.user!.id, "CONVERT", "PurchaseLead", id, { vehicleId: vehicle.id, dealId: deal.id });
-    return reply.code(201).send({ vehicleId: vehicle.id, dealId: deal.id });
+      return { vehicleId: vehicle.id, dealId: deal.id };
+    }));
+    if (!result) return reply.code(409).send({ error: "Diese Anfrage wurde bereits übernommen" });
+    await audit(req.user!.id, "CONVERT", "PurchaseLead", id, result);
+    return reply.code(201).send(result);
   });
 }

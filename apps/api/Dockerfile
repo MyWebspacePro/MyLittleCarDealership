@@ -9,7 +9,7 @@ RUN npm ci
 
 # Quellcode + Prisma-Client generieren
 COPY apps/api apps/api
-RUN cd apps/api && npx prisma generate
+RUN npm exec -w apps/api -- prisma generate && npm run build -w apps/api
 
 # ── Runtime-Stage ─────────────────────────────────────────────
 FROM node:22-alpine
@@ -22,4 +22,4 @@ RUN apk add --no-cache openssl
 
 WORKDIR /app/apps/api
 EXPOSE 3001
-CMD ["npx", "tsx", "src/server.ts"]
+CMD ["node", "dist/server.js"]

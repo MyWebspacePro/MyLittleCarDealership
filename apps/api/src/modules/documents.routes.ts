@@ -11,6 +11,7 @@ import { PdfBuilder, formatDateDe, formatChf, renderPdf, type PdfCompany } from 
 import { DOCUMENTS_DIR, isSafeFilename, mimeForFilename, saveGeneratedFile } from "../lib/uploads.js";
 import { sendMail } from "../lib/mailer.js";
 import { contactDisplayName } from "./contacts.routes.js";
+import { safeHttpUrl } from "../lib/urls.js";
 
 // Server-generierte Dokumente: Ankaufsangebot und Ankaufsvertrag (Phase B),
 // später Kaufvertrag, Rechnung, A3-Tafel und Verkaufszusammenfassung.
@@ -258,8 +259,9 @@ export async function documentRoutes(app: FastifyInstance): Promise<void> {
       .parse(req.body ?? {});
     const displayPrice = price ?? (vehicle.targetSalePrice != null ? Number(vehicle.targetSalePrice) : null);
     const c = await company();
-    const qrPng = vehicle.as24Url
-      ? await QRCode.toBuffer(vehicle.as24Url, { width: 512, margin: 1 })
+    const listingUrl = safeHttpUrl(vehicle.as24Url);
+    const qrPng = listingUrl
+      ? await QRCode.toBuffer(listingUrl, { width: 512, margin: 1 })
       : null;
 
     const W = 1191; // A3 quer

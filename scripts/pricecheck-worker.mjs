@@ -228,7 +228,7 @@ async function processOne(v) {
   }
   await api("/api/internal/price-check/result", {
     method: "POST",
-    body: JSON.stringify({ vehicleId: v.id, comps, error }),
+    body: JSON.stringify({ vehicleId: v.id, queuedVersion: v.updatedAt, comps, error }),
   });
   console.log(`[${new Date().toISOString()}] ${v.make} ${v.model}: ${comps.length} Comps${error ? " · " + error : ""}`);
 }
@@ -239,12 +239,21 @@ async function tick() {
     apiBase = resolveApiBase();
     const { vehicles } = await api("/api/internal/price-check/queue");
     console.log(`Queue: ${vehicles.length} offen · API ${apiBase}`);
-    for (const v of vehicles) await processOne(v);
+    for (const v of vehicles) {
+      try {
+        await processOne(v);
+      } catch (err) {
+        console.error(`Preis-Check für ${v.make} ${v.model} fehlgeschlagen:`, err.message || err);
+      }
+    }
   } catch (err) {
     console.error("tick fehlgeschlagen:", err.message || err);
   }
 }
 
 console.log(`Preis-Check-Worker gestartet. API=${API_BASE} · Intervall=${INTERVAL_MS / 60000}min · browser4=${BROWSER4}`);
-await tick();
-setInterval(tick, INTERVAL_MS);
+async function run() {
+  await tick();
+  setTimeout(run, INTERVAL_MS);
+}
+await run();

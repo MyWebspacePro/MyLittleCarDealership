@@ -11,13 +11,14 @@ import {
   DOCS_DIR,
   MAX_FILE_BYTES,
   PHOTOS_DIR,
-  UploadError,
   isSafeFilename,
   mimeForFilename,
   sanitizeOriginalName,
   saveUpload,
+  withUploadCleanup,
 } from "../lib/uploads.js";
 import { contactDisplayName } from "./contacts.routes.js";
+import { httpUrl, safeHttpUrl } from "../lib/urls.js";
 
 const VEHICLE_STATUSES = [
   "ANGEFRAGT",
@@ -38,11 +39,11 @@ const idParams = z.object({ id: z.string().min(1) });
 // Leere Formularfelder konsequent zu null machen (nicht 0 / Invalid Date).
 const nullableInt = z.preprocess(
   (v) => (v === "" || v === null ? null : v),
-  z.coerce.number().int().min(0).nullable().optional(),
+  z.coerce.number().int().min(0).max(2_000_000).nullable().optional(),
 );
 const nullablePrice = z.preprocess(
   (v) => (v === "" || v === null ? null : v),
-  z.coerce.number().min(0).nullable().optional(),
+  z.coerce.number().min(0).max(9_999_999_999.99).nullable().optional(),
 );
 const nullableDate = z.preprocess(
   (v) => (v === "" || v === null ? null : v),
@@ -63,29 +64,29 @@ const vehicleFieldsSchema = {
   color: nullableText,
   plates: nullableText,
   mfkUntil: nullableDate,
-  hasServiceBook: z.coerce.boolean().optional(),
+  hasServiceBook: z.boolean().optional(),
   targetSalePrice: nullablePrice,
   description: nullableText,
-  equipment: z.array(z.string().max(80)).optional(),
+  equipment: z.array(z.string().max(80)).max(200).optional(),
   halter: nullableText,
-  leasing: z.coerce.boolean().optional(),
+  leasing: z.boolean().optional(),
   sellability: z.enum(SELLABILITIES).optional(),
   as24Url: z.preprocess(
     (v) => (v === "" || v === null ? null : v),
-    z.string().url("Ungültige URL").nullable().optional(),
+    z.string().max(300).pipe(httpUrl).nullable().optional(),
   ),
 };
 
 const vehicleCreateSchema = z.object({
-  make: z.string().min(1, "Marke fehlt").max(80),
-  model: z.string().min(1, "Modell fehlt").max(80),
+  make: z.string().trim().min(1, "Marke fehlt").max(80),
+  model: z.string().trim().min(1, "Modell fehlt").max(80),
   status: z.enum(VEHICLE_STATUSES).optional(),
   ...vehicleFieldsSchema,
 });
 
 const vehicleUpdateSchema = z.object({
-  make: z.string().min(1).max(80).optional(),
-  model: z.string().min(1).max(80).optional(),
+  make: z.string().trim().min(1).max(80).optional(),
+  model: z.string().trim().min(1).max(80).optional(),
   status: z.enum(VEHICLE_STATUSES).optional(),
   ...vehicleFieldsSchema,
 });
@@ -192,7 +193,7 @@ function serializeVehicleList(v: VehicleListRow) {
     priceSuggestionHigh: n(v.priceSuggestionHigh),
     priceRationale: v.priceRationale,
     priceCheckedAt: v.priceCheckedAt,
-    as24Url: v.as24Url,
+    as24Url: safeHttpUrl(v.as24Url),
     createdAt: v.createdAt,
     updatedAt: v.updatedAt,
     coverPhoto: v.photos[0]?.filename ?? null,
@@ -484,7 +485,9 @@ export async function vehicleRoutes(app: FastifyInstance): Promise<void> {
       },
     });
     await audit(req.user!.id, "CREATE", "Vehicle", vehicle.id, { title: `${vehicle.make} ${vehicle.model}` });
-    return reply.code(201).send(vehicle);
+    return reply.code(201).send({ ...vehicle, targetSalePrice: n(vehicle.targetSalePrice),
+      priceSuggestion: n(vehicle.priceSuggestion), priceSuggestionLow: n(vehicle.priceSuggestionLow), priceSuggestionHigh: n(vehicle.priceSuggestionHigh),
+    });
   });
 
   app.put("/vehicles/:id", { preHandler: authGuard }, async (req, reply) => {
@@ -529,8 +532,11 @@ export async function vehicleRoutes(app: FastifyInstance): Promise<void> {
   app.patch("/vehicles/:id/status", { preHandler: authGuard }, async (req, reply) => {
     const { id } = idParams.parse(req.params);
     const { status } = z.object({ status: z.enum(VEHICLE_STATUSES) }).parse(req.body);
-    const vehicle = await prisma.vehicle.findUnique({ where: { id }, select: { id: true, status: true } });
+    const vehicle = await prisma.vehicle.findUnique({ where: { id }, select: { id: true, status: true, statusChangedAt: true } });
     if (!vehicle) return reply.code(404).send({ error: "Fahrzeug nicht gefunden" });
+    if (vehicle.status === status) {
+      return { id, status, statusChangedAt: vehicle.statusChangedAt, daysInStatus: daysInStatus(vehicle.statusChangedAt) };
+    }
     const updated = await prisma.vehicle.update({
       where: { id },
       data: { status, statusChangedAt: new Date() },
@@ -541,9 +547,21 @@ export async function vehicleRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete("/vehicles/:id", { preHandler: [authGuard, requireRole("ADMIN")] }, async (req, reply) => {
     const { id } = idParams.parse(req.params);
-    const vehicle = await prisma.vehicle.findUnique({ where: { id }, select: { id: true, make: true, model: true } });
-    if (!vehicle) return reply.code(404).send({ error: "Fahrzeug nicht gefunden" });
-    await prisma.vehicle.delete({ where: { id } });
+    const vehicle = await prisma.$transaction(async (tx) => {
+      const existing = await tx.vehicle.findUnique({
+        where: { id },
+        select: { sale: { select: { id: true } }, purchase: { select: { status: true, _count: { select: { payments: true } } } } },
+      });
+      if (!existing) return null;
+      if (existing.sale || existing.purchase?.status === "ABGESCHLOSSEN" || existing.purchase?._count.payments) return false;
+      return tx.vehicle.delete({ where: { id }, include: { photos: true, documents: true } });
+    }, { isolationLevel: "Serializable" });
+    if (vehicle === null) return reply.code(404).send({ error: "Fahrzeug nicht gefunden" });
+    if (vehicle === false) return reply.code(409).send({ error: "Fahrzeuge mit abgeschlossenen Ankäufen, Zahlungen oder Verkaufsvorgängen bleiben im Archiv." });
+    await Promise.allSettled([
+      ...vehicle.photos.filter((photo) => isSafeFilename(photo.filename)).map((photo) => unlink(path.join(PHOTOS_DIR, photo.filename))),
+      ...vehicle.documents.filter((doc) => isSafeFilename(doc.filename)).map((doc) => unlink(path.join(DOCS_DIR, doc.filename))),
+    ]);
     await audit(req.user!.id, "DELETE", "Vehicle", id, { title: `${vehicle.make} ${vehicle.model}` });
     return { ok: true };
   });
@@ -557,21 +575,14 @@ export async function vehicleRoutes(app: FastifyInstance): Promise<void> {
     const file = await req.file({ limits: { fileSize: MAX_FILE_BYTES } });
     if (!file) return reply.code(400).send({ error: "Keine Bilddatei erhalten" });
     const buffer = await file.toBuffer();
-    let filename: string;
-    try {
-      filename = await saveUpload(PHOTOS_DIR, buffer, file.mimetype);
-    } catch (err) {
-      if (err instanceof UploadError) return reply.code(400).send({ error: err.message });
-      throw err;
-    }
-    const max = await prisma.vehiclePhoto.aggregate({ where: { vehicleId: id }, _max: { sortOrder: true } });
-    const photo = await prisma.vehiclePhoto.create({
-      data: {
-        vehicleId: id,
-        filename,
-        originalName: sanitizeOriginalName(file.filename),
-        sortOrder: (max._max.sortOrder ?? -1) + 1,
-      },
+    const photo = await withUploadCleanup(async (track) => {
+      const filename = track(PHOTOS_DIR, await saveUpload(PHOTOS_DIR, buffer, file.mimetype));
+      return prisma.$transaction(async (tx) => {
+        const max = await tx.vehiclePhoto.aggregate({ where: { vehicleId: id }, _max: { sortOrder: true } });
+        return tx.vehiclePhoto.create({
+          data: { vehicleId: id, filename, originalName: sanitizeOriginalName(file.filename), sortOrder: (max._max.sortOrder ?? -1) + 1 },
+        });
+      }, { isolationLevel: "Serializable" });
     });
     await audit(req.user!.id, "UPLOAD", "VehiclePhoto", photo.id, { vehicleId: id });
     return reply.code(201).send(photo);
@@ -579,12 +590,17 @@ export async function vehicleRoutes(app: FastifyInstance): Promise<void> {
 
   app.put("/vehicles/:id/photos/order", { preHandler: authGuard }, async (req, reply) => {
     const { id } = idParams.parse(req.params);
-    const { ids } = z.object({ ids: z.array(z.string()).min(1) }).parse(req.body);
-    await prisma.$transaction(
-      ids.map((photoId, index) =>
-        prisma.vehiclePhoto.updateMany({ where: { id: photoId, vehicleId: id }, data: { sortOrder: index } }),
-      ),
-    );
+    const { ids } = z.object({ ids: z.array(z.string().min(1)).min(1).max(200).refine((list) => new Set(list).size === list.length) }).parse(req.body);
+    const changed = await prisma.$transaction(async (tx) => {
+      const existing = await tx.vehiclePhoto.findMany({ where: { vehicleId: id }, select: { id: true } });
+      const included = new Set(ids);
+      if (existing.length !== ids.length || existing.some((photo) => !included.has(photo.id))) return false;
+      await Promise.all(ids.map((photoId, index) =>
+        tx.vehiclePhoto.update({ where: { id: photoId, vehicleId: id }, data: { sortOrder: index } }),
+      ));
+      return true;
+    }, { isolationLevel: "Serializable" });
+    if (!changed) return reply.code(409).send({ error: "Die Fotos haben sich geändert. Bitte lade das Fahrzeug neu." });
     await audit(req.user!.id, "REORDER", "VehiclePhoto", id);
     return { ok: true };
   });
@@ -611,7 +627,7 @@ export async function vehicleRoutes(app: FastifyInstance): Promise<void> {
     // sonst hält Busboy den Stream an und der Upload hängt bei Dateien
     // grösser ~1 MB endlos (Deadlock zwischen Client und Server).
     let upload: { buffer: Buffer; mimetype: string; filename: string } | null = null;
-    for await (const part of req.parts()) {
+    for await (const part of req.parts({ limits: { files: 1, fields: 4 } })) {
       if (part.type === "file") {
         upload = { buffer: await part.toBuffer(), mimetype: part.mimetype, filename: part.filename ?? "datei" };
       } else if (part.fieldname === "kind") {
@@ -619,21 +635,13 @@ export async function vehicleRoutes(app: FastifyInstance): Promise<void> {
       }
     }
     if (!upload) return reply.code(400).send({ error: "Keine Datei erhalten" });
-    const parsedKind = z.enum(DOCUMENT_KINDS).safeParse(kind);
-    let filename: string;
-    try {
-      filename = await saveUpload(DOCS_DIR, upload.buffer, upload.mimetype);
-    } catch (err) {
-      if (err instanceof UploadError) return reply.code(400).send({ error: err.message });
-      throw err;
-    }
-    const doc = await prisma.vehicleDocument.create({
-      data: {
-        vehicleId: id,
-        kind: parsedKind.success ? parsedKind.data : "SONSTIGES",
-        filename,
-        originalName: sanitizeOriginalName(upload.filename),
-      },
+    const docKind = z.enum(DOCUMENT_KINDS).parse(kind);
+    const file = upload;
+    const doc = await withUploadCleanup(async (track) => {
+      const filename = track(DOCS_DIR, await saveUpload(DOCS_DIR, file.buffer, file.mimetype));
+      return prisma.vehicleDocument.create({
+        data: { vehicleId: id, kind: docKind, filename, originalName: sanitizeOriginalName(file.filename) },
+      });
     });
     await audit(req.user!.id, "UPLOAD", "VehicleDocument", doc.id, { vehicleId: id, kind: doc.kind });
     return reply.code(201).send(doc);
@@ -641,7 +649,7 @@ export async function vehicleRoutes(app: FastifyInstance): Promise<void> {
 
   app.get("/vehicles/:id/documents/:docId", { preHandler: authGuard }, async (req, reply) => {
     const { id, docId } = z.object({ id: z.string().min(1), docId: z.string().min(1) }).parse(req.params);
-    const { inline } = z.object({ inline: z.coerce.boolean().default(false) }).parse(req.query);
+    const { inline } = z.object({ inline: z.stringbool().default(false) }).parse(req.query);
     const doc = await prisma.vehicleDocument.findFirst({ where: { id: docId, vehicleId: id } });
     if (!doc) return reply.code(404).send({ error: "Dokument nicht gefunden" });
     const full = path.join(DOCS_DIR, doc.filename);

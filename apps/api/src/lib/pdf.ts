@@ -47,10 +47,12 @@ export function renderPdf(
   });
   const chunks: Buffer[] = [];
   doc.on("data", (c: Buffer) => chunks.push(c));
-  const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
-  build(doc);
-  doc.end();
-  return done;
+  return new Promise<Buffer>((resolve, reject) => {
+    doc.once("end", () => resolve(Buffer.concat(chunks)));
+    doc.once("error", reject);
+    build(doc);
+    doc.end();
+  });
 }
 
 export class PdfBuilder {
@@ -146,10 +148,11 @@ export class PdfBuilder {
   }
 
   /** Unterschriftsblöcke links und rechts (nach unten versetzt ans Seitenende). */
-  signatures(leftLabel: string, rightLabel: string): void {
+  signatures(leftLabel: string, rightLabel: string, atBottom = true): void {
     const doc = this.doc;
     doc.moveDown(2.5);
-    const y = Math.max(doc.y, 672);
+    if (doc.y + 76 >= doc.page.height - doc.page.margins.bottom) doc.addPage();
+    const y = atBottom ? Math.max(doc.y, 672) : doc.y;
     const colWidth = CONTENT_WIDTH / 2 - 20;
     doc.font("Helvetica").fontSize(9).fillColor("#6b7280");
     doc.text(leftLabel, MARGIN, y, { width: colWidth });

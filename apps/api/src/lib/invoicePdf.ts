@@ -34,6 +34,7 @@ export interface InvoiceRenderInput {
   dueAt: Date | null;
   /** Empfänger-Zeilen (Name/Firma, Strasse, PLZ Ort). */
   debtorLines: string[];
+  debtorAddress?: { street: string | null; zip: string | null; city: string | null } | null;
   subject: string;
   positions: InvoicePosition[];
   /** Nicht MWST-pflichtige Abgaben, separat ausgewiesen (z. B. Kontrollscheine). */
@@ -64,26 +65,31 @@ function positionsTable(b: PdfBuilder, rows: { label: string; right: string; bol
   const doc = b.doc;
   const labelX = MARGIN;
   const rightX = PAGE_WIDTH - MARGIN - 120;
-  doc.font("Helvetica").fontSize(9).fillColor("#6b7280").text("Position", labelX, doc.y);
-  doc.text("Betrag", rightX, doc.y, { width: 120, align: "right" });
+  const headerY = doc.y;
+  doc.font("Helvetica").fontSize(9).fillColor("#6b7280").text("Position", labelX, headerY);
+  doc.text("Betrag", rightX, headerY, { width: 120, align: "right" });
   doc.x = MARGIN;
   doc.moveDown(0.4);
   doc.moveTo(MARGIN, doc.y).lineTo(PAGE_WIDTH - MARGIN, doc.y).lineWidth(0.75).strokeColor("#d1d5db").stroke();
   doc.moveDown(0.4);
   for (const row of rows) {
+    doc.font(row.bold ? "Helvetica-Bold" : "Helvetica").fontSize(row.bold ? 11 : 10);
+    const options = { width: CONTENT_WIDTH - 130, lineGap: 2 };
+    if (doc.y + doc.heightOfString(row.label, options) > doc.page.height - doc.page.margins.bottom) doc.addPage();
     const y = doc.y;
     doc
       .font(row.bold ? "Helvetica-Bold" : "Helvetica")
       .fontSize(row.bold ? 11 : 10)
       .fillColor(row.muted ? "#6b7280" : "#374151")
-      .text(row.label, labelX, y, { width: CONTENT_WIDTH - 130, lineGap: 2 });
+      .text(row.label, labelX, y, options);
+    const labelBottom = doc.y;
     doc
       .font(row.bold ? "Helvetica-Bold" : "Helvetica")
       .fontSize(row.bold ? 11 : 10)
       .fillColor(row.bold ? "#111827" : row.muted ? "#6b7280" : "#374151")
       .text(row.right, rightX, y, { width: 120, align: "right" });
     doc.x = MARGIN;
-    doc.y = Math.max(doc.y, y + doc.currentLineHeight());
+    doc.y = Math.max(doc.y, labelBottom);
     doc.moveDown(0.5);
   }
   doc.moveDown(0.3);
@@ -101,20 +107,25 @@ function attachQrPart(doc: PDFKit.PDFDocument, data: QrBillData): void {
 
 function qrBillData(input: InvoiceRenderInput, amount: number): QrBillData | null {
   const c = input.company;
-  if (!c.qrIban) return null;
-  const [debtorName, ...debtorRest] = input.debtorLines;
-  const zip = debtorRest.at(-1)?.split(/\s+/)[0];
-  const city = debtorRest.at(-1)?.split(/\s+/).slice(1).join(" ");
+  if (!c.qrIban || !input.qrReference) return null;
+  const [debtorName] = input.debtorLines;
+  const debtor = input.debtorAddress;
+  const streetParts = (street: string) => {
+    const match = /^(.*?)\s+(\d[\w/-]{0,15})$/.exec(street.trim());
+    return match ? { address: match[1]!, buildingNumber: match[2] } : { address: street.trim() };
+  };
   return {
     creditor: {
       account: c.qrIban,
       name: c.companyName,
-      address: c.addressLine || "-",
-      zip: c.zip || "-",
-      city: c.city || "-",
+      ...streetParts(c.addressLine),
+      zip: c.zip,
+      city: c.city,
       country: "CH",
     },
-    debtor: debtorName && zip && city ? { name: debtorName, address: debtorRest.slice(0, -1).join(" ") || "-", zip, city, country: "CH" } : undefined,
+    debtor: debtorName && debtor?.street && debtor.zip && debtor.city && debtorName.length <= 70 && debtor.street.length <= 70
+      ? { name: debtorName, ...streetParts(debtor.street ?? ""), zip: debtor.zip, city: debtor.city, country: "CH" }
+      : undefined,
     currency: "CHF",
     amount: Math.round(amount * 100) / 100,
     reference: input.qrReference ?? undefined,
@@ -189,7 +200,7 @@ export function renderInvoicePdf(input: InvoiceRenderInput, opts: { withQr: bool
       b.bulletList(input.notes);
     }
 
-    if (input.company.iban && !opts.withQr) {
+    if (input.company.iban && (!opts.withQr || !input.qrReference)) {
       b.sectionTitle("Zahlungsinformationen");
       b.keyValues([["IBAN", input.company.iban], ["Verwendungszweck", `Rechnung ${input.invoiceNumber}`]]);
     }
@@ -202,7 +213,7 @@ export function renderInvoicePdf(input: InvoiceRenderInput, opts: { withQr: bool
         return;
       }
       b.footerNote(
-        "QR-Rechnung: Es ist noch kein QR-IBAN in den Stammdaten hinterlegt. Sobald der QR-IBAN (bei der Bank beantragen) erfasst ist, erscheint hier der Zahlteil mit QR-Code.",
+        "Für diese Rechnung ist kein QR-Zahlteil hinterlegt.",
       );
     }
     b.footerNote(`MWST-Nr. ${input.company.vatNumber} · Erstellt automatisch mit MyLittleCarDealership.`);

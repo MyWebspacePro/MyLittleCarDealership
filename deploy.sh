@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
 # Ein-Befehl-Setup für einen frischen Server (oder eine Demo).
 #   bash deploy.sh [domain]
-# Ohne Domain startet nur die Basis (Zugriff über die Server-IP:8080 im prod-Test,
-# auf dem VPS ohne Traefik-Labels). Mit Domain zusätzlich TLS-Routing.
+# Ohne Domain startet nur das interne Compose-Netz. Mit Domain übernimmt Traefik das TLS-Routing.
 set -euo pipefail
 cd "$(dirname "$0")"
+umask 077
 
 DOMAIN="${1:-}"
 
 if ! command -v docker >/dev/null 2>&1; then
-  echo "Docker wird installiert ..."
-  curl -fsSL https://get.docker.com | sh
-  systemctl enable --now docker
+  echo "Docker mit Compose muss für das Deployment installiert sein." >&2
+  exit 1
 fi
 
 if [ ! -f .env ]; then
@@ -50,6 +49,10 @@ if grep -q "HIER-MIT-OPENSSL-RAND-HEX-32-ERZEUGEN" .env; then
 fi
 
 if [ -n "$DOMAIN" ]; then
+  if [[ ! "$DOMAIN" =~ ^[[:alnum:]][[:alnum:].-]*\.[[:alpha:]]{2,}$ ]]; then
+    echo "Domain ohne Schema und Pfad angeben." >&2
+    exit 1
+  fi
   set_env APP_DOMAIN "$DOMAIN"
   set_env CORS_ORIGINS "https://${DOMAIN}"
   set_env SMTP_FROM "MyLittleCarDealership <noreply@${DOMAIN}>"
@@ -58,19 +61,19 @@ fi
 
 APP_DOMAIN="$(get_env APP_DOMAIN)"
 
-COMPOSE="docker compose -f docker-compose.vps.yml"
+COMPOSE=(docker compose -f docker-compose.vps.yml)
 if [ -n "$APP_DOMAIN" ] && [ "$APP_DOMAIN" != "deine-domain.ch" ]; then
-  COMPOSE="$COMPOSE -f docker-compose.vps-tls.yml"
+  COMPOSE+=(-f docker-compose.vps-tls.yml)
 fi
 
 echo "→ Baue und starte Container ..."
-$COMPOSE up -d --build
+"${COMPOSE[@]}" up -d --build
 
 echo "→ Datenbank-Schema anwenden ..."
-$COMPOSE exec -T api npx prisma db push --skip-generate
+"${COMPOSE[@]}" exec -T api npx prisma db push --skip-generate
 
 echo "→ Seed einspielen ..."
-$COMPOSE exec -T api npx tsx prisma/seed.ts
+"${COMPOSE[@]}" exec -T -e BOOTSTRAP_ADMIN_EMAIL -e BOOTSTRAP_ADMIN_PASSWORD api npx tsx prisma/seed.ts
 
 echo
 echo "Fertig."
@@ -79,4 +82,3 @@ if [ -n "$APP_DOMAIN" ] && [ "$APP_DOMAIN" != "deine-domain.ch" ]; then
 else
   echo "  Ohne Domain: docker compose -f docker-compose.vps.yml ps"
 fi
-echo "  Login: chef@mylittlecardealership.ch / changeme — PASSWORT SOFORT ÄNDERN!"

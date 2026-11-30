@@ -34,18 +34,25 @@ export class ApiError extends Error {
 // Sessions gesperrt.
 let refreshInFlight: Promise<boolean> | null = null;
 
-function refreshAccess(): Promise<boolean> {
+export async function withSessionLock<T>(operation: () => Promise<T>): Promise<T> {
+  return navigator.locks ? await navigator.locks.request("mld-session", operation) : operation();
+}
+
+function refreshAccess(rejectedToken: string | null): Promise<boolean> {
+  if (accessToken && accessToken !== rejectedToken) return Promise.resolve(true);
   if (!refreshInFlight) {
-    refreshInFlight = (async () => {
-      const res = await fetch("/api/auth/refresh", {
-        method: "POST",
-        credentials: "include", // Refresh-Cookie mitschicken
-      });
+    refreshInFlight = withSessionLock(async () => {
+      const refresh = () => fetch("/api/auth/refresh", { method: "POST", credentials: "include" });
+      let res = await refresh();
+      if (res.status === 409) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        res = await refresh();
+      }
       if (!res.ok) return false;
       const data = await res.json();
       setAccessToken(data.accessToken);
       return true;
-    })().finally(() => {
+    }).finally(() => {
       refreshInFlight = null;
     });
   }
@@ -70,7 +77,7 @@ export async function api<T>(path: string, options: RequestInit = {}, retry = tr
   });
 
   if (res.status === 401 && retry) {
-    if (await refreshAccess()) {
+    if (await refreshAccess(access)) {
       return api<T>(path, options, false);
     }
     clearTokens();
@@ -101,33 +108,25 @@ export async function api<T>(path: string, options: RequestInit = {}, retry = tr
  * Läuft mit Bearer-Token, da /uploads-Dokumente nicht öffentlich sind.
  */
 export async function apiDownload(path: string, fallbackName: string): Promise<void> {
-  const access = getAccessToken();
-  const res = await fetch(`/api${path}`, {
-    headers: access ? { Authorization: `Bearer ${access}` } : {},
-  });
-  if (res.status === 401 && (await refreshAccess())) {
-    return apiDownload(path, fallbackName);
-  }
-  if (!res.ok) throw new ApiError(res.status, "Download fehlgeschlagen");
-  const blob = await res.blob();
+  const blob = await apiBlob(path);
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = fallbackName;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1_000);
 }
 /**
  * Geschützte Datei als Blob laden (für die In-App-Ansicht in einem Modal).
  * 401 löst wie api() einen Refresh + Retry aus.
  */
-export async function apiBlob(path: string): Promise<Blob> {
+export async function apiBlob(path: string, retry = true): Promise<Blob> {
   const access = getAccessToken();
   const res = await fetch(`/api${path}`, {
     headers: access ? { Authorization: `Bearer ${access}` } : {},
   });
-  if (res.status === 401 && (await refreshAccess())) {
-    return apiBlob(path);
+  if (res.status === 401 && retry && (await refreshAccess(access))) {
+    return apiBlob(path, false);
   }
   if (!res.ok) throw new ApiError(res.status, "Dokument konnte nicht geladen werden");
   return res.blob();

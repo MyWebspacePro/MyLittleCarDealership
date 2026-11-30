@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { ImapFlow } from "imapflow";
 import { simpleParser, type ParsedMail } from "mailparser";
 import { prisma } from "./prisma.js";
 import { env } from "../env.js";
-import { saveUpload, EMAIL_ATTACHMENTS_DIR } from "./uploads.js";
+import { saveUpload, EMAIL_ATTACHMENTS_DIR, withUploadCleanup } from "./uploads.js";
 import { sendMail } from "./mailer.js";
 
 // E-Mail-Eingang (Phase H): ungelesene Mails aus dem IMAP-Postfach werden
@@ -48,56 +50,57 @@ export async function processIncomingEmail(email: IncomingEmail): Promise<{ emai
   const existing = await prisma.emailLog.findUnique({ where: { messageId: email.messageId } });
   if (existing) return { emailLogId: existing.id, isNewContact: false };
 
-  let contact = email.fromEmail
-    ? await prisma.contact.findFirst({ where: { email: { equals: email.fromEmail, mode: "insensitive" } } })
-    : null;
-  let isNewContact = false;
-  if (!contact) {
-    const { firstName, lastName } = splitName(email.fromName);
-    contact = await prisma.contact.create({
-      data: { type: "PRIVAT", firstName, lastName, email: email.fromEmail || null },
-    });
-    isNewContact = true;
-  }
-
-  const attachments: string[] = [];
-  for (const attachment of email.attachments.slice(0, 9)) {
-    try {
-      attachments.push(await saveUpload(EMAIL_ATTACHMENTS_DIR, attachment.buffer, attachment.mimetype));
-    } catch {
-      // Nicht speicherbare Anlagen (falscher Typ, zu gross) überspringen —
-      // die Mail selbst ist trotzdem im Posteingang.
+  const result = await withUploadCleanup(async (track) => {
+    const attachments: string[] = [];
+    for (const attachment of email.attachments.slice(0, 9)) {
+      try {
+        attachments.push(track(EMAIL_ATTACHMENTS_DIR, await saveUpload(EMAIL_ATTACHMENTS_DIR, attachment.buffer, attachment.mimetype)));
+      } catch {
+        // Die Nachricht bleibt auch ohne nicht unterstützten Anhang erhalten.
+      }
     }
-  }
-
-  const emailLog = await prisma.emailLog.create({
-    data: {
-      messageId: email.messageId,
-      fromName: email.fromName,
-      fromEmail: email.fromEmail,
-      subject: email.subject,
-      body: email.body,
-      receivedAt: email.receivedAt,
-      contactId: contact.id,
-      isNewContact,
-      attachments,
-    },
+    return prisma.$transaction(async (tx) => {
+      let contact = email.fromEmail
+        ? await tx.contact.findFirst({ where: { email: { equals: email.fromEmail, mode: "insensitive" } } })
+        : null;
+      const isNewContact = !contact;
+      if (!contact) {
+        const { firstName, lastName } = splitName(email.fromName);
+        contact = await tx.contact.create({
+          data: { type: "PRIVAT", firstName, lastName, email: email.fromEmail || null },
+        });
+      }
+      const emailLog = await tx.emailLog.create({
+        data: {
+          messageId: email.messageId,
+          fromName: email.fromName,
+          fromEmail: email.fromEmail,
+          subject: email.subject,
+          body: email.body,
+          receivedAt: email.receivedAt,
+          contactId: contact.id,
+          isNewContact,
+          attachments,
+        },
+      });
+      await tx.communicationLog.create({
+        data: {
+          contactId: contact.id, channel: "EMAIL", direction: "EINGANG", subject: email.subject,
+          body: email.body, occurredAt: email.receivedAt, source: "EMAIL", emailLogId: emailLog.id,
+        },
+      });
+      return { emailLogId: emailLog.id, isNewContact, attachmentCount: attachments.length };
+    });
+  }).catch(async (err: unknown) => {
+    if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== "P2002") throw err;
+    const duplicate = await prisma.emailLog.findUnique({ where: { messageId: email.messageId }, select: { id: true } });
+    if (!duplicate) throw err;
+    return { emailLogId: duplicate.id, isNewContact: false, attachmentCount: null };
   });
-  await prisma.communicationLog.create({
-    data: {
-      contactId: contact.id,
-      channel: "EMAIL",
-      direction: "EINGANG",
-      subject: email.subject,
-      body: email.body,
-      occurredAt: email.receivedAt,
-      source: "EMAIL",
-      emailLogId: emailLog.id,
-    },
-  });
+  if (result.attachmentCount === null) return result;
 
   // Betrieb benachrichtigen (sofern SMTP + Betriebs-E-Mail konfiguriert).
-  try {
+  void (async () => {
     const settings = await prisma.setting.findUnique({ where: { id: 1 } });
     if (settings?.email) {
       await sendMail(
@@ -109,20 +112,17 @@ export async function processIncomingEmail(email: IncomingEmail): Promise<{ emai
           "",
           email.body?.slice(0, 2000) || "(kein Text)",
           "",
-          `Im System: Posteingang → E-Mails (${attachments.length} Anhang/Anhänge)`,
+          `Im System: Posteingang → E-Mails (${result.attachmentCount} Anhang/Anhänge)`,
         ].join("\n"),
       );
     }
-  } catch {
-    // SMTP-Fehler dürfen den Import nicht kippen.
-  }
-  return { emailLogId: emailLog.id, isNewContact };
+  })().catch(() => console.warn("E-Mail-Benachrichtigung konnte nicht gesendet werden."));
+  return result;
 }
 
 /** ParsedMail in unser Format überführen. */
-function fromParsed(parsed: ParsedMail): IncomingEmail | null {
-  const messageId = parsed.messageId;
-  if (!messageId) return null;
+function fromParsed(parsed: ParsedMail, fallbackId: string): IncomingEmail {
+  const messageId = parsed.messageId || fallbackId;
   const address = parsed.from?.value?.[0];
   return {
     messageId,
@@ -141,8 +141,15 @@ function fromParsed(parsed: ParsedMail): IncomingEmail | null {
   };
 }
 
-/** Alle ungelesenen Mails aus dem IMAP-Postfach holen und verarbeiten. */
-export async function pollImap(): Promise<{ imported: number; skipped?: string; errors: number }> {
+let pollInFlight: ReturnType<typeof importUnreadMessages> | null = null;
+
+export function pollImap() {
+  pollInFlight ??= importUnreadMessages().finally(() => { pollInFlight = null; });
+  return pollInFlight;
+}
+
+/** Ungelesene Mails einzeln holen, damit IMAP-Kommandos sich nicht gegenseitig blockieren. */
+async function importUnreadMessages(): Promise<{ imported: number; skipped?: string; errors: number }> {
   if (!imapConfigured()) {
     return { imported: 0, skipped: "IMAP nicht konfiguriert (IMAP_HOST fehlt)", errors: 0 };
   }
@@ -150,29 +157,39 @@ export async function pollImap(): Promise<{ imported: number; skipped?: string; 
     host: env.IMAP_HOST,
     port: env.IMAP_PORT,
     secure: env.IMAP_TLS,
+    doSTARTTLS: env.IMAP_TLS ? undefined : true,
     auth: { user: env.IMAP_USER, pass: env.IMAP_PASSWORD },
     logger: false,
   });
   let imported = 0;
   let errors = 0;
   await client.connect();
-  const lock = await client.getMailboxLock(env.IMAP_MAILBOX);
   try {
-    for await (const message of client.fetch({ seen: false }, { uid: true, source: true })) {
-      try {
-        if (!message.source) continue;
-        const parsed = await simpleParser(message.source);
-        const email = fromParsed(parsed);
-        if (!email) continue;
-        await processIncomingEmail(email);
-        await client.messageFlagsAdd({ uid: message.uid }, ["\\Seen"], { uid: true });
-        imported += 1;
-      } catch {
-        errors += 1;
+    const lock = await client.getMailboxLock(env.IMAP_MAILBOX);
+    try {
+      const uids = await client.search({ seen: false }, { uid: true });
+      for (const uid of uids || []) {
+        try {
+          const metadata = await client.fetchOne(String(uid), { size: true }, { uid: true });
+          if (!metadata || !metadata.size || metadata.size > 24 * 1024 * 1024) {
+            errors += 1;
+            continue;
+          }
+          const message = await client.fetchOne(String(uid), { source: true }, { uid: true });
+          if (!message || !message.source) continue;
+          const parsed = await simpleParser(message.source, { skipImageLinks: true });
+          const hash = createHash("sha256").update(message.source).digest("hex");
+          await processIncomingEmail(fromParsed(parsed, `sha256:${hash}`));
+          await client.messageFlagsAdd({ uid }, ["\\Seen"], { uid: true });
+          imported += 1;
+        } catch {
+          errors += 1;
+        }
       }
+    } finally {
+      lock.release();
     }
   } finally {
-    lock.release();
     await client.logout().catch(() => {});
   }
   return { imported, errors };
