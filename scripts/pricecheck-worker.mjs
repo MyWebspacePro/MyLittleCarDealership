@@ -37,7 +37,12 @@ if (existsSync(envPath)) {
 const TOKEN = process.env.PRICECHECK_TOKEN || "";
 const BROWSER4 = process.env.BROWSER4 || "/root/.local/bin/browser4-cli";
 const CONTAINER = process.env.API_CONTAINER || "mylittlecardealership-api-1";
-const HEADLESS = (process.env.BROWSER4_HEADLESS || "1") !== "0";
+// Headed (sichtbar, wie ein Mensch) ist Default; BROWSER4_HEADLESS=1 schaltet auf headless.
+const HEADLESS = process.env.BROWSER4_HEADLESS === "1";
+// Benannte, persistente Session: gelöste Cloudflare-Challenge bleibt ~12h erhalten.
+const SESSION = process.env.BROWSER4_SESSION || "mld";
+// Verweildauer nach dem Laden (Cloudflare-JS-Challenge braucht ein paar Sekunden).
+const SETTLE_SECONDS = Number(process.env.BROWSER4_SETTLE_SECONDS || 9);
 const INTERVAL_MS = Number(process.env.INTERVAL_MINUTES || 60) * 60_000;
 
 if (!TOKEN) {
@@ -97,16 +102,49 @@ function buildAutoscoutUrl(v) {
   return `https://www.autoscout24.ch/de/auto/gebraucht?${params.toString()}`;
 }
 
-/** browser4 ausführen und den Seiteninhalt als Text zurückgeben. */
-function runBrowser4(url) {
-  const args = ["open", HEADLESS ? "--headless" : "--headed", url];
-  execFileSync(BROWSER4, args, { stdio: "ignore", timeout: 120_000 });
-  // Seiteninhalt als Text dumpen (browser4-cli snapshot/text, je nach Version).
-  try {
-    return execFileSync(BROWSER4, ["text"], { encoding: "utf8", timeout: 60_000 });
-  } catch {
-    return execFileSync(BROWSER4, ["snapshot"], { encoding: "utf8", timeout: 60_000 });
+/**
+ * browser4 im menschlichen Modus fahren: benannte, persistente Session,
+ * headed (sichtbar) laden, kurz verweilen (Cloudflare-JS-Challenge),
+ * dann die Seite als Markdown/Text dumpen. Die Session wird wiederverwendet,
+ * damit eine einmal gelöste Herausforderung erhalten bleibt.
+ */
+function gotoWithFallback(url) {
+  // Zuerst headed (wie ein Mensch); scheitert das (z. B. kein Display auf dem
+  // Server), fallback auf headless mit derselben persistenten Session.
+  const modes = HEADLESS ? [true] : [false, true];
+  let lastErr;
+  for (const headless of modes) {
+    try {
+      execFileSync(BROWSER4, ["-s", SESSION, "goto", url, headless ? "--headless" : "--headed"], {
+        stdio: "ignore",
+        timeout: 120_000,
+      });
+      return;
+    } catch (err) {
+      lastErr = err;
+    }
   }
+  throw lastErr ?? new Error("browser4 goto fehlgeschlagen.");
+}
+
+function runBrowser4(url) {
+  gotoWithFallback(url);
+  // Verweildauer: Cloudflare/JS braucht Zeit, bis der Inhalt da ist.
+  execFileSync("sleep", [String(SETTLE_SECONDS)], { timeout: (SETTLE_SECONDS + 5) * 1000 });
+  // Extraktion: scrape (markdown) mit Fallbacks.
+  const attempts = [
+    ["-s", SESSION, "scrape", "--formats", "markdown"],
+    ["-s", SESSION, "htmlsnapshot", "get", "all", "text", "body"],
+    ["-s", SESSION, "snapshot"],
+  ];
+  for (const args of attempts) {
+    try {
+      return execFileSync(BROWSER4, args, { encoding: "utf8", timeout: 90_000 });
+    } catch {
+      /* nächstes Format versuchen */
+    }
+  }
+  throw new Error("browser4 konnte den Seiteninhalt nicht liefern.");
 }
 
 /**

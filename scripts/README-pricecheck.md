@@ -55,9 +55,14 @@ systemctl status mld-pricecheck --no-pager
 ```
 
 ## Hinweise
+- Der Worker fährt browser4 im **menschlichen Modus**: benannte, persistente
+  Session (`BROWSER4_SESSION`, Default `mld`), **headed** (sichtbar) mit Fallback
+  auf headless (falls kein Display), kurze Verweildauer (`BROWSER4_SETTLE_SECONDS`,
+  Default 9s) für die Cloudflare-JS-Challenge. Die Session wird wiederverwendet,
+  damit eine einmal gelöste Herausforderung ~12h erhalten bleibt.
 - Die AutoScout24-Extraktion ist **best-effort** und in `parseComps()` /
-  `buildAutoscoutUrl()` gekapselt. Ändert AutoScout24 Layout oder blockt per
-  Captcha, wird das Ergebnis leer/FEHLER — der Rest läuft weiter. Dort anpassen.
+  `buildAutoscoutUrl()` / `runBrowser4()` gekapselt. Ändert AutoScout24 Layout
+  oder blockt per Captcha, wird das Ergebnis leer/FEHLER — der Rest läuft weiter.
 - Ohne `OPENROUTER_API_KEY` speichert die API nur die Vergleichsdaten
   (Status FERTIG, Rationale „KI nicht konfiguriert").
 - Der Worker ist additiv; bestehende Server-Dienste (Coolify/Traefik, AppFlowy …)
