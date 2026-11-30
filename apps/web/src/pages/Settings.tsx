@@ -84,6 +84,40 @@ export default function Settings() {
     },
   });
 
+  const [addedMakes, setAddedMakes] = useState<string[] | null>(null);
+  const [make, setMake] = useState("");
+  const [makeError, setMakeError] = useState("");
+  const saveMakes = useMutation({
+    mutationFn: (makes: string[]) => api<Setting>("/settings/vehicle-makes", { method: "POST", body: JSON.stringify({ makes }) }),
+    onSuccess: (updated) => {
+      setAddedMakes(updated.vehicleMakes);
+      void queryClient.invalidateQueries({ queryKey: ["settings"], refetchType: "none" });
+      setMake("");
+    },
+  });
+
+  async function importMakes(file: File) {
+    setMakeError("");
+    saveMakes.reset();
+    if (file.size > 200_000) {
+      setMakeError("Die CSV-Datei darf höchstens 200 KB gross sein.");
+      return;
+    }
+    try {
+      const rows = (await file.text()).replace(/^\uFEFF/, "").split(/\r\n|\n|\r/).map((row) => row.trim()).filter(Boolean);
+      const names = rows.map((row) => {
+        if (/^"(?:[^"]|"")*"$/.test(row)) return row.slice(1, -1).replace(/""/g, '"').trim();
+        if (/[",;\t]/.test(row)) throw new Error("Die CSV-Datei muss eine Spalte mit Markennamen enthalten.");
+        return row;
+      });
+      if (/^(marke|brand)$/i.test(names[0] ?? "")) names.shift();
+      if (!names.length) throw new Error("Die Datei enthält keine Marken.");
+      saveMakes.mutate(names);
+    } catch (error) {
+      setMakeError(error instanceof Error ? error.message : "Datei konnte nicht gelesen werden.");
+    }
+  }
+
   return (
     <div className="space-y-6">
       <header>
@@ -226,6 +260,33 @@ export default function Settings() {
           ) : null}
         </form>
       )}
+      {isAdmin ? (
+        <Card>
+          <CardHeader title="Fahrzeugmarken" description="CSV mit einer Marke pro Zeile. Die erste Zeile darf «Marke» heissen." />
+          <div className="space-y-3 px-5 py-4">
+            <form className="flex items-end gap-3" onSubmit={(event) => {
+              event.preventDefault();
+              setMakeError("");
+              if (make.trim()) saveMakes.mutate([make.trim()]);
+            }}>
+              <Field label="Neue Fahrzeugmarke">
+                <Input value={make} maxLength={80} required onChange={(event) => setMake(event.target.value)} />
+              </Field>
+              <Button type="submit" disabled={saveMakes.isPending}>Marke hinzufügen</Button>
+            </form>
+            <Field label="Marken aus CSV importieren">
+              <Input type="file" accept=".csv,text/csv" disabled={saveMakes.isPending} onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) void importMakes(file);
+              }} />
+            </Field>
+            {makeError || saveMakes.error ? <Alert>{makeError || saveMakes.error?.message}</Alert> : null}
+            {saveMakes.isSuccess ? <Alert kind="success">Markenliste gespeichert.</Alert> : null}
+            {(addedMakes ?? data?.vehicleMakes)?.length ? <p className="text-sm text-slate-600">{(addedMakes ?? data?.vehicleMakes)?.join(", ")}</p> : null}
+          </div>
+        </Card>
+      ) : null}
     </div>
   );
 }

@@ -64,6 +64,7 @@ model Session {
 model Setting {
   id               Int      @id @default(1)
   companyName      String
+  vehicleMakes     String[] @default([])
   addressLine      String   @default("")
   zip              String   @default("")
   city             String   @default("")

@@ -10,10 +10,27 @@ import {
   VEHICLE_STATUSES,
   VEHICLE_STATUS_LABELS,
   VEHICLE_STATUS_STYLES,
+  type Setting,
   type VehicleListItem,
   type VehicleStatus,
 } from "../lib/types";
-import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Spinner } from "../components/ui";
+import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Select, Spinner } from "../components/ui";
+
+const vehicleOptions = {
+  make: [
+    "Abarth", "Alfa Romeo", "Alpine", "Aston Martin", "Audi", "Bentley", "BMW", "BYD",
+    "Cadillac", "Chevrolet", "Chrysler", "Citroën", "Cupra", "Dacia", "Daihatsu", "Dodge",
+    "DS Automobiles", "Ferrari", "Fiat", "Ford", "Genesis", "Honda", "Hyundai", "Infiniti",
+    "Isuzu", "Jaguar", "Jeep", "KGM", "Kia", "Lada", "Lamborghini", "Lancia", "Land Rover",
+    "Lexus", "Lotus", "Lucid", "Maserati", "Mazda", "McLaren", "Mercedes-Benz", "MG", "MINI",
+    "Mitsubishi", "Nissan", "Opel", "Peugeot", "Polestar", "Porsche", "Renault", "Rolls-Royce",
+    "Saab", "SEAT", "Škoda", "Smart", "SsangYong", "Subaru", "Suzuki", "Tesla", "Toyota",
+    "Volkswagen", "Volvo", "Andere Marke",
+  ],
+  fuel: ["Benzin", "Diesel", "Elektro", "Hybrid (Benzin)", "Hybrid (Diesel)", "Plug-in-Hybrid (Benzin)", "Plug-in-Hybrid (Diesel)", "Erdgas (CNG)", "Flüssiggas (LPG)", "Wasserstoff", "Sonstiger Treibstoff"],
+  transmission: ["Automat", "Schaltgetriebe", "Halbautomatik"],
+  color: ["Beige", "Blau", "Braun", "Gelb", "Gold", "Grau", "Grün", "Orange", "Rot", "Schwarz", "Silber", "Violett", "Weiss", "Mehrfarbig", "Andere Farbe"],
+};
 
 const emptyForm = {
   make: "",
@@ -22,8 +39,8 @@ const emptyForm = {
   chassisNumber: "",
   firstRegistration: "",
   mileageKm: "",
-  fuel: "Benzin",
-  transmission: "Automat",
+  fuel: "",
+  transmission: "",
   color: "",
   plates: "",
   targetSalePrice: "",
@@ -42,6 +59,11 @@ export default function Fahrzeuge() {
     queryKey: ["vehicles"],
     queryFn: () => api<VehicleListItem[]>("/vehicles"),
   });
+
+  const { data: settings } = useQuery({ queryKey: ["settings"], queryFn: () => api<Setting>("/settings"), enabled: modalOpen });
+  const makes = [...new Map([...vehicleOptions.make, ...(settings?.vehicleMakes ?? [])]
+    .map((make) => [make.toLocaleLowerCase("de-CH"), make])).values()]
+    .sort((a, b) => a.localeCompare(b, "de-CH"));
 
   const createMutation = useMutation({
     mutationFn: () => api<{ id: string }>("/vehicles", { method: "POST", body: JSON.stringify(form) }),
@@ -219,7 +241,10 @@ export default function Fahrzeuge() {
           {error ? <Alert>{error}</Alert> : null}
           <div className="grid grid-cols-2 gap-3">
             <Field label="Marke *">
-              <Input value={form.make} onChange={(e) => setForm({ ...form, make: e.target.value })} required />
+              <Select value={form.make} onChange={(e) => setForm({ ...form, make: e.target.value })} required>
+                <option value="">Bitte wählen</option>
+                {makes.map((option) => <option key={option}>{option}</option>)}
+              </Select>
             </Field>
             <Field label="Modell *">
               <Input value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} required />
@@ -241,15 +266,24 @@ export default function Fahrzeuge() {
               <Input type="number" min={0} value={form.mileageKm} onChange={(e) => setForm({ ...form, mileageKm: e.target.value })} />
             </Field>
             <Field label="Treibstoff">
-              <Input value={form.fuel} onChange={(e) => setForm({ ...form, fuel: e.target.value })} />
+              <Select value={form.fuel} onChange={(e) => setForm({ ...form, fuel: e.target.value })}>
+                <option value="">Keine Angabe</option>
+                {vehicleOptions.fuel.map((option) => <option key={option}>{option}</option>)}
+              </Select>
             </Field>
             <Field label="Getriebe">
-              <Input value={form.transmission} onChange={(e) => setForm({ ...form, transmission: e.target.value })} />
+              <Select value={form.transmission} onChange={(e) => setForm({ ...form, transmission: e.target.value })}>
+                <option value="">Keine Angabe</option>
+                {vehicleOptions.transmission.map((option) => <option key={option}>{option}</option>)}
+              </Select>
             </Field>
           </div>
           <div className="grid grid-cols-3 gap-3">
             <Field label="Farbe">
-              <Input value={form.color} onChange={(e) => setForm({ ...form, color: e.target.value })} />
+              <Select value={form.color} onChange={(e) => setForm({ ...form, color: e.target.value })}>
+                <option value="">Keine Angabe</option>
+                {vehicleOptions.color.map((option) => <option key={option}>{option}</option>)}
+              </Select>
             </Field>
             <Field label="Kennzeichen">
               <Input value={form.plates} onChange={(e) => setForm({ ...form, plates: e.target.value })} />

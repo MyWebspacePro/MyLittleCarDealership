@@ -38,13 +38,28 @@ with sync_playwright() as playwright:
     page.locator("input[type=password]").fill("changeme")
     page.get_by_role("button", name="Anmelden").click()
     page.wait_for_url(base + "/")
+    page.goto(base + "/settings")
+    manual = f"Manuell {suffix}"
+    imported = f"Import {suffix}"
+    page.get_by_label("Neue Fahrzeugmarke").fill(manual)
+    page.get_by_role("button", name="Marke hinzufügen").click()
+    expect(page.get_by_text(manual, exact=True)).to_be_visible()
+    page.get_by_label("Marken aus CSV importieren").set_input_files({
+        "name": "marken.csv", "mimeType": "text/csv",
+        "buffer": f'Marke\r\n"{imported}"\r\n{imported.lower()}\r\n'.encode(),
+    })
+    expect(page.get_by_text(f"{manual}, {imported}", exact=True)).to_be_visible()
     page.goto(base + "/fahrzeuge")
 
     trigger = page.get_by_role("button", name="Neues Fahrzeug", exact=True).first
     trigger.click()
     dialog = page.get_by_role("dialog", name="Neues Fahrzeug")
     model = f"Yaris Fokus {suffix}"
-    type_text(dialog.get_by_label("Marke *", exact=True), "Toyota")
+    for label, choice in (("Marke *", imported), ("Treibstoff", "Elektro"), ("Getriebe", "Automat"), ("Farbe", "Blau")):
+        field = dialog.get_by_label(label, exact=True)
+        field.select_option(label=choice)
+        expect(field).to_have_value(choice)
+    dialog.get_by_label("Marke *", exact=True).focus()
     page.keyboard.press("Tab")
     expect(dialog.get_by_label("Modell *", exact=True)).to_be_focused()
     type_text(dialog.get_by_label("Modell *", exact=True), model)
@@ -55,8 +70,9 @@ with sync_playwright() as playwright:
     expect(dialog.get_by_role("button", name="Schliessen")).to_be_focused()
     page.keyboard.press("Shift+Tab")
     expect(create).to_be_focused()
-    save(page, create, "/api/vehicles")
-    expect(page.get_by_role("heading", name=f"Toyota {model}", exact=True)).to_be_visible()
+    vehicle = save(page, create, "/api/vehicles")
+    assert (vehicle["make"], vehicle["fuel"], vehicle["transmission"], vehicle["color"]) == (imported, "Elektro", "Automat", "Blau")
+    expect(page.get_by_role("heading", name=f"{imported} {model}", exact=True)).to_be_visible()
     print("Fahrzeug eingegeben, gespeichert und im Detail geöffnet.")
 
     page.goto(base + "/fahrzeuge")

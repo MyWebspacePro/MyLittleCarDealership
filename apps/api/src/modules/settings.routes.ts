@@ -48,6 +48,23 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
     return serialize(s);
   });
 
+  app.post("/settings/vehicle-makes", { preHandler: [authGuard, requireRole("ADMIN")] }, async (req) => {
+    const { makes } = z.object({
+      makes: z.array(z.string().trim().min(1).max(80)).min(1).max(1000),
+    }).parse(req.body);
+    const result = await prisma.$transaction(async (tx) => {
+      const current = await tx.setting.upsert({ where: { id: 1 }, create: { id: 1, companyName: "Mein Betrieb" }, update: {} });
+      const names = new Map(current.vehicleMakes.map((make) => [make.toLocaleLowerCase("de-CH"), make]));
+      for (const make of makes) {
+        const key = make.toLocaleLowerCase("de-CH");
+        if (!names.has(key)) names.set(key, make);
+      }
+      return tx.setting.update({ where: { id: 1 }, data: { vehicleMakes: [...names.values()] } });
+    }, { isolationLevel: "Serializable" });
+    await audit(req.user!.id, "UPDATE", "Setting", "1", { field: "vehicleMakes", submitted: makes.length });
+    return serialize(result);
+  });
+
   app.put("/settings", { preHandler: [authGuard, requireRole("ADMIN")] }, async (req) => {
     const body = settingSchema.parse(req.body);
     const s = await prisma.setting.upsert({

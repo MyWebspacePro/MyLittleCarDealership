@@ -11,6 +11,7 @@ export interface User {
 }
 
 export interface Setting {
+  vehicleMakes: string[];
   companyName: string;
   addressLine: string;
   zip: string;
