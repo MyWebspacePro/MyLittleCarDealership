@@ -9,6 +9,7 @@ import {
   APPOINTMENT_TYPES,
   APPOINTMENT_TYPE_LABELS,
   formatDateTime,
+  toLocalDateTimeInput,
   type Appointment,
   type AppointmentStatus,
   type AppointmentType,
@@ -46,7 +47,7 @@ export default function Kalender() {
     return d;
   }, []);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error } = useQuery({
     queryKey: ["appointments", from.toISOString()],
     queryFn: () => api<Appointment[]>(`/appointments?from=${from.toISOString()}`),
   });
@@ -107,8 +108,8 @@ export default function Kalender() {
       vehicleId: a.vehicleId ?? "",
       contactId: a.contactId ?? "",
       title: a.title,
-      startsAt: a.startsAt.slice(0, 16),
-      endsAt: a.endsAt ? a.endsAt.slice(0, 16) : "",
+      startsAt: toLocalDateTimeInput(a.startsAt),
+      endsAt: a.endsAt ? toLocalDateTimeInput(a.endsAt) : "",
       notes: a.notes ?? "",
     });
     setTerminModalOpen(true);
@@ -155,6 +156,12 @@ export default function Kalender() {
       {isLoading ? (
         <div className="px-5 py-10">
           <Spinner label="Termine werden geladen …" />
+        </div>
+      ) : isError ? (
+        <div className="px-5 py-6">
+          <Alert kind="error">
+            Termine konnten nicht geladen werden: {error instanceof Error ? error.message : "Unbekannter Fehler"}.
+          </Alert>
         </div>
       ) : grouped.length === 0 ? (
         <Card>
@@ -232,7 +239,9 @@ export default function Kalender() {
                       <button
                         type="button"
                         title="Löschen"
-                        onClick={() => deleteMutation.mutate(a.id)}
+                        onClick={() => {
+                          if (window.confirm(`Termin «${a.title}» wirklich löschen?`)) deleteMutation.mutate(a.id);
+                        }}
                         className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                       >
                         <Trash2 size={14} />

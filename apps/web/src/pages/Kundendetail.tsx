@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -20,6 +20,7 @@ import {
   PURCHASE_CHANNEL_LABELS,
   REMINDER_LEVEL_LABELS,
   SALUTATION_LABELS,
+  toLocalDateInput,
   type CommunicationDirection,
   type CommunicationEntry,
   type ContactDetail,
@@ -53,9 +54,15 @@ export default function Kundendetail() {
   const [contactModalOpen, setContactModalOpen] = useState(false);
   const [contactError, setContactError] = useState<string | null>(null);
   const [invoiceView, setInvoiceView] = useState<{ name: string; url: string } | null>(null);
+  // Object-URL der Rechnungs-Vorschau beim Ersetzen/Schliessen/Unmount freigeben.
+  useEffect(() => {
+    return () => {
+      if (invoiceView) URL.revokeObjectURL(invoiceView.url);
+    };
+  }, [invoiceView]);
   const [pageError, setPageError] = useState<string | null>(null);
 
-  const { data: contact, isLoading } = useQuery({
+  const { data: contact, isLoading, isError, error } = useQuery({
     queryKey: ["contact", id],
     queryFn: () => api<ContactDetail>(`/contacts/${id}`),
     enabled: !!id,
@@ -133,7 +140,7 @@ export default function Kundendetail() {
       subject: entry.subject ?? "",
       body: entry.body ?? "",
       vehicleId: entry.vehicleId ?? "",
-      occurredAt: entry.occurredAt.slice(0, 10),
+      occurredAt: toLocalDateInput(entry.occurredAt),
     });
     setEntryModalOpen(true);
   }
@@ -159,10 +166,23 @@ export default function Kundendetail() {
     }
   }
 
-  if (isLoading || !contact) {
+  if (isLoading) {
     return (
       <div className="grid min-h-[40vh] place-items-center">
         <Spinner label="Kunde wird geladen …" />
+      </div>
+    );
+  }
+
+  if (isError || !contact) {
+    return (
+      <div className="space-y-4">
+        <Link to="/kunden" className="inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-800">
+          <ArrowLeft size={15} /> Zurück zu Kunden
+        </Link>
+        <Alert kind="error">
+          Kunde konnte nicht geladen werden: {error instanceof Error ? error.message : "Nicht gefunden"}.
+        </Alert>
       </div>
     );
   }
@@ -417,7 +437,9 @@ export default function Kundendetail() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => deleteEntryMutation.mutate(entry.id)}
+                        onClick={() => {
+                          if (window.confirm("Kommunikationseintrag wirklich löschen?")) deleteEntryMutation.mutate(entry.id);
+                        }}
                         title="Eintrag löschen"
                         className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
                       >

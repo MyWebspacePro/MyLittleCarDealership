@@ -145,7 +145,7 @@ export default function Users() {
   const { user: me } = useAuth();
   const isAdmin = me?.role === "ADMIN";
   const queryClient = useQueryClient();
-  const { data: users, isLoading } = useQuery({
+  const { data: users, isLoading, isError, error } = useQuery({
     queryKey: ["users"],
     queryFn: () => api<User[]>("/users"),
   });
@@ -273,6 +273,12 @@ export default function Users() {
         {isLoading ? (
           <div className="px-5 py-6">
             <Spinner />
+          </div>
+        ) : isError ? (
+          <div className="px-5 py-6">
+            <Alert kind="error">
+              Benutzer konnten nicht geladen werden: {error instanceof Error ? error.message : "Unbekannter Fehler"}.
+            </Alert>
           </div>
         ) : filtered.length === 0 ? (
           <EmptyState

@@ -16,8 +16,8 @@ import {
 } from "../lib/types";
 
 const quickLinks = [
-  { to: "/users", label: "Team verwalten", description: "Benutzer, Rollen und Zugänge", icon: Users },
-  { to: "/settings", label: "Einstellungen", description: "Firma, MWST und Bankdaten", icon: Settings },
+  { to: "/users", label: "Team verwalten", description: "Benutzer, Rollen und Zugänge", icon: Users, adminOnly: true },
+  { to: "/settings", label: "Einstellungen", description: "Firma, MWST und Bankdaten", icon: Settings, adminOnly: true },
   { to: "/profile", label: "Mein Profil", description: "Passwort und Konto", icon: UserRound },
 ];
 
@@ -221,7 +221,9 @@ export default function Dashboard() {
       <Card>
         <CardHeader title="Schnellzugriff" description="Die wichtigsten Bereiche auf einen Blick." />
         <div className="grid gap-px overflow-hidden rounded-b-2xl bg-slate-100 sm:grid-cols-3">
-          {quickLinks.map(({ to, label, description, icon: Icon }) => (
+          {quickLinks
+            .filter((l) => !("adminOnly" in l) || !l.adminOnly || user?.role === "ADMIN")
+            .map(({ to, label, description, icon: Icon }) => (
             <Link
               key={to}
               to={to}

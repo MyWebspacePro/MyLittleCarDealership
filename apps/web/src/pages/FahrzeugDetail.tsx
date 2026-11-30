@@ -31,6 +31,7 @@ import {
   chf,
   formatDate,
   formatDateTime,
+  toLocalDateTimeInput,
   whatsappLink,
   APPOINTMENT_STATUS_LABELS,
   APPOINTMENT_STATUS_STYLES,
@@ -238,6 +239,23 @@ export default function FahrzeugDetail() {
   const [docStatus, setDocStatus] = useState<{ kind: "ok" | "error" | "loading"; text: string } | null>(null);
   const docInputRef = useRef<HTMLInputElement>(null);
   const [docView, setDocView] = useState<{ name: string; url: string; mime: string } | null>(null);
+  // Verhindert State-Updates nach dem Unmount (setTimeout-Callbacks, die auf
+  // einen bereits verlassenen Bildschirm zeigen würden).
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  // Object-URL des Dokument-Viewers freigeben, sobald er ersetzt/geschlossen
+  // wird oder die Komponente unmountet (kein Leak bei Navigation während der
+  // Vorschau). Der bisherige onClose-Revoke bleibt als Sofort-Effekt erhalten.
+  useEffect(() => {
+    return () => {
+      if (docView) URL.revokeObjectURL(docView.url);
+    };
+  }, [docView]);
   const [woModalOpen, setWoModalOpen] = useState(false);
   const [woEditing, setWoEditing] = useState<WorkOrder | null>(null);
   const [woForm, setWoForm] = useState<WorkOrderForm>(emptyWorkOrderForm());
@@ -295,6 +313,10 @@ export default function FahrzeugDetail() {
   });
   const [emailModalOpen, setEmailModalOpen] = useState(false);
   const [emailDocId, setEmailDocId] = useState<string | null>(null);
+  // Rechnung/Gutschrift als E-Mail-Ziel (statt GeneratedDocument).
+  const [emailInvoiceId, setEmailInvoiceId] = useState<string | null>(null);
+  // Storno/Gutschrift-Modal (statt window.prompt).
+  const [creditNote, setCreditNote] = useState<{ invoiceId: string; number: string; reason: string } | null>(null);
   const [emailForm, setEmailForm] = useState<{ to: string; subject: string; message: string }>({ to: "", subject: "", message: "" });
   // Anfragen & Termine
   const [inquiryModalOpen, setInquiryModalOpen] = useState(false);
@@ -354,7 +376,11 @@ export default function FahrzeugDetail() {
     }
   }, [vehicle, purchaseLoadedId]);
 
-  // Verkauf: Ausstattung, AS24-Link und Verkaufsvorgang an die Fahrzeugdaten koppeln.
+  // Verkauf: Ausstattung, AS24-Link und Verkaufsvorgang an die Fahrzeugdaten
+  // koppeln. Abhängig von den relevanten sale-/Fahrzeugfeldern (nicht nur
+  // vehicle?.id), damit das Formular nach einem erfolgreichen Verkaufsupdate
+  // (invalidate → Refetch) wieder die frischen Werte zeigt. Während der
+  // Eingabe findet kein Refetch statt, das Formular wird also nicht überschrieben.
   useEffect(() => {
     if (!vehicle) return;
     setEquipment(vehicle.equipment ?? []);
@@ -374,7 +400,7 @@ export default function FahrzeugDetail() {
       soldAt: s?.soldAt ? s.soldAt.slice(0, 10) : "",
       notes: s?.notes ?? "",
     });
-  }, [vehicle?.id]);
+  }, [vehicle?.id, vehicle?.sale, vehicle?.equipment, vehicle?.as24Url, vehicle?.targetSalePrice]);
 
   function invalidate() {
     void queryClient.invalidateQueries({ queryKey: ["vehicle", id] });
@@ -440,7 +466,9 @@ export default function FahrzeugDetail() {
     },
     onSuccess: async (_doc, payload) => {
       setDocStatus({ kind: "ok", text: `«${payload.file.name}» wurde hochgeladen.` });
-      window.setTimeout(() => setDocStatus(null), 4000);
+      window.setTimeout(() => {
+        if (mountedRef.current) setDocStatus(null);
+      }, 4000);
       await invalidate();
     },
     onError: (err: Error) => {
@@ -476,16 +504,18 @@ export default function FahrzeugDetail() {
   });
 
   // PDF-Erzeugung: erzeugt das Dokument serverseitig und startet den Download.
-  function pdfMutation(endpoint: "offer-pdf" | "contract-pdf") {
-    return useMutation({
+  // Reine Options-Factory (ruft KEIN useMutation auf) — die Mutationen selbst
+  // werden auf Top-Level der Komponente instanziiert (Hook-Regel).
+  function pdfMutationOptions(endpoint: "offer-pdf" | "contract-pdf") {
+    return {
       mutationFn: () => api<GeneratedDocumentInfo>(`/purchases/${vehicle?.purchase?.id}/${endpoint}`, { method: "POST" }),
-      onSuccess: (doc) => apiDownload(`/documents/${doc.id}`, `${doc.title}.pdf`),
+      onSuccess: (doc: GeneratedDocumentInfo) => apiDownload(`/documents/${doc.id}`, `${doc.title}.pdf`),
       onError: (err: Error) => setPageError(err.message),
-    });
+    };
   }
 
-  const offerPdfMutation = pdfMutation("offer-pdf");
-  const contractPdfMutation = pdfMutation("contract-pdf");
+  const offerPdfMutation = useMutation(pdfMutationOptions("offer-pdf"));
+  const contractPdfMutation = useMutation(pdfMutationOptions("contract-pdf"));
 
   function submitWorkOrder(event: FormEvent) {
     event.preventDefault();
@@ -552,7 +582,9 @@ export default function FahrzeugDetail() {
     mutationFn: () => api(`/vehicles/${id}`, { method: "PUT", body: JSON.stringify({ equipment }) }),
     onSuccess: () => {
       setEquipmentSaved(true);
-      window.setTimeout(() => setEquipmentSaved(false), 2500);
+      window.setTimeout(() => {
+        if (mountedRef.current) setEquipmentSaved(false);
+      }, 2500);
       invalidate();
     },
     onError: (err: Error) => setPageError(err.message),
@@ -604,17 +636,19 @@ export default function FahrzeugDetail() {
     onError: (err: Error) => setPageError(err.message),
   });
 
-  function vehicleDocMutation(endpoint: string) {
-    return useMutation({
+  // Optionales Fahrzeug-PDF (Kaufvertrag, Leasing-Dossier, Zusammenfassung).
+  // Reine Options-Factory ohne useMutation-Aufruf (Hook-Regel).
+  function vehicleDocMutationOptions(endpoint: string) {
+    return {
       mutationFn: () => api<GeneratedDocumentInfo>(`/vehicles/${id}/${endpoint}`, { method: "POST" }),
-      onSuccess: (doc) => apiDownload(`/documents/${doc.id}`, `${doc.title}.pdf`),
+      onSuccess: (doc: GeneratedDocumentInfo) => apiDownload(`/documents/${doc.id}`, `${doc.title}.pdf`),
       onError: (err: Error) => setPageError(err.message),
-    });
+    };
   }
 
-  const kaufvertragMutation = vehicleDocMutation("kaufvertrag-pdf");
-  const leasingDossierMutation = vehicleDocMutation("leasing-dossier-pdf");
-  const zusammenfassungMutation = vehicleDocMutation("zusammenfassung-pdf");
+  const kaufvertragMutation = useMutation(vehicleDocMutationOptions("kaufvertrag-pdf"));
+  const leasingDossierMutation = useMutation(vehicleDocMutationOptions("leasing-dossier-pdf"));
+  const zusammenfassungMutation = useMutation(vehicleDocMutationOptions("zusammenfassung-pdf"));
 
   const addAddonMutation = useMutation({
     mutationFn: () =>
@@ -705,6 +739,21 @@ export default function FahrzeugDetail() {
     onSuccess: () => {
       setEmailModalOpen(false);
       setEmailForm({ to: "", subject: "", message: "" });
+      setPageError(null);
+    },
+    onError: (err: Error) => setPageError(err.message),
+  });
+
+  const emailInvoiceMutation = useMutation({
+    mutationFn: () =>
+      api(`/invoices/${emailInvoiceId}/email`, {
+        method: "POST",
+        body: JSON.stringify({ to: emailForm.to, subject: emailForm.subject || null, message: emailForm.message || null }),
+      }),
+    onSuccess: () => {
+      setEmailModalOpen(false);
+      setEmailForm({ to: "", subject: "", message: "" });
+      setEmailInvoiceId(null);
       setPageError(null);
     },
     onError: (err: Error) => setPageError(err.message),
@@ -817,9 +866,15 @@ export default function FahrzeugDetail() {
       "",
       `Preis: ${chf(vehicle.targetSalePrice)}`,
     ];
-    void navigator.clipboard.writeText(lines.filter(Boolean).join("\n"));
-    setListingCopied(true);
-    window.setTimeout(() => setListingCopied(false), 2000);
+    void navigator.clipboard
+      .writeText(lines.filter(Boolean).join("\n"))
+      .then(() => {
+        setListingCopied(true);
+        window.setTimeout(() => {
+          if (mountedRef.current) setListingCopied(false);
+        }, 2000);
+      })
+      .catch((err) => setPageError(`Kopieren fehlgeschlagen: ${(err as Error).message}`));
   }
 
   // Live-Kalkulation (Spiegel der Server-Logik).
@@ -1944,10 +1999,7 @@ export default function FahrzeugDetail() {
                                   <Button
                                     size="sm"
                                     variant="secondary"
-                                    onClick={() => {
-                                      const reason = window.prompt("Grund für die Gutschrift (erscheint auf dem PDF):", "");
-                                      if (reason) creditNoteMutation.mutate({ invoiceId: inv.id, reason });
-                                    }}
+                                    onClick={() => setCreditNote({ invoiceId: inv.id, number: inv.number, reason: "" })}
                                   >
                                     Storno / Gutschrift
                                   </Button>
@@ -1960,6 +2012,7 @@ export default function FahrzeugDetail() {
                                   variant="secondary"
                                   onClick={() => {
                                     setEmailDocId(null);
+                                    setEmailInvoiceId(inv.id);
                                     setEmailForm({ to: "", subject: `${inv.isCredit ? "Gutschrift" : "Rechnung"} ${inv.number}`, message: "" });
                                     setEmailModalOpen(true);
                                   }}
@@ -1985,7 +2038,10 @@ export default function FahrzeugDetail() {
                     <Button
                       size="sm"
                       onClick={() => {
-                        setPaymentForm({ ...paymentForm, amount: "", method: "UEBERWEISUNG", paidAt: "", notes: "" });
+                        // GwG-Identitätsfelder mit zurücksetzen, damit die
+                        // Ausweis-Daten einer früheren Barzahlung nicht an
+                        // die nächste Zahlung durchrutschen (AML/Richtigkeit).
+                        setPaymentForm({ amount: "", method: "UEBERWEISUNG", paidAt: "", notes: "", gwgIdentifiedAt: "", gwgIdDocument: "", gwgNotes: "" });
                         setPaymentModalOpen(true);
                       }}
                     >
@@ -2192,6 +2248,25 @@ export default function FahrzeugDetail() {
                     {appointment.notes ? <p className="text-xs text-slate-500">{appointment.notes}</p> : null}
                   </div>
                   <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      title="Bearbeiten"
+                      onClick={() => {
+                        setAppointmentEditing(appointment);
+                        setAppointmentForm({
+                          type: appointment.type,
+                          title: appointment.title,
+                          startsAt: toLocalDateTimeInput(appointment.startsAt),
+                          endsAt: appointment.endsAt ? toLocalDateTimeInput(appointment.endsAt) : "",
+                          contactId: appointment.contactId ?? "",
+                          notes: appointment.notes ?? "",
+                        });
+                        setAppointmentModalOpen(true);
+                      }}
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    >
+                      <Pencil size={14} />
+                    </button>
                     {appointment.status === "GEPLANT" ? (
                       <>
                         <button
@@ -2814,31 +2889,89 @@ export default function FahrzeugDetail() {
         </form>
       </Modal>
 
+      {/* Storno / Gutschrift */}
+      <Modal
+        open={creditNote != null}
+        title="Storno / Gutschrift"
+        description="Die Rechnung wird storniert und als Gutschrift (negative Beträge) neu ausgestellt."
+        onClose={() => setCreditNote(null)}
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!creditNote) return;
+            setPageError(null);
+            creditNoteMutation.mutate({ invoiceId: creditNote.invoiceId, reason: creditNote.reason });
+            setCreditNote(null);
+          }}
+          className="space-y-4"
+        >
+          <p className="text-sm text-slate-600">
+            Rechnung <span className="font-semibold text-slate-900">{creditNote?.number}</span> wird storniert.
+          </p>
+          <Field label="Grund (erscheint auf dem PDF)">
+            <textarea
+              rows={3}
+              value={creditNote?.reason ?? ""}
+              onChange={(e) => setCreditNote((c) => (c ? { ...c, reason: e.target.value } : c))}
+              placeholder="z. B. Kauf rückabgewickelt, Preisnachlass …"
+              required
+              minLength={3}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+            />
+          </Field>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setCreditNote(null)}>
+              Abbrechen
+            </Button>
+            <Button type="submit" disabled={creditNoteMutation.isPending || (creditNote?.reason.trim().length ?? 0) < 3}>
+              <Send size={14} /> {creditNoteMutation.isPending ? "Wird erstellt …" : "Gutschrift erstellen"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
       {/* PDF per E-Mail versenden */}
       <Modal
         open={emailModalOpen}
         title="PDF per E-Mail"
         description="Angebot, Verträge, Rechnungen und Mahnungen als Anhang versenden (lokal via Mailhog getestet)."
-        onClose={() => setEmailModalOpen(false)}
+        onClose={() => {
+          setEmailModalOpen(false);
+          setEmailInvoiceId(null);
+        }}
       >
         <form
           onSubmit={(e) => {
             e.preventDefault();
             setPageError(null);
-            if (emailDocId) emailDocMutation.mutate();
+            if (emailInvoiceId) emailInvoiceMutation.mutate();
+            else if (emailDocId) emailDocMutation.mutate();
           }}
           className="space-y-4"
         >
-          <Field label="Dokument">
-            <Select value={emailDocId ?? ""} onChange={(e) => setEmailDocId(e.target.value)}>
-              <option value="">– Dokument wählen –</option>
-              {vehicle.generatedDocuments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.title}
-                </option>
-              ))}
-            </Select>
-          </Field>
+          {emailInvoiceId ? (
+            <Field label="Dokument">
+              <Input value={`Rechnung/Gutschrift ${vehicle.sale?.invoices.find((i) => i.id === emailInvoiceId)?.number ?? ""}`} disabled readOnly />
+            </Field>
+          ) : (
+            <Field label="Dokument">
+              <Select
+                value={emailDocId ?? ""}
+                onChange={(e) => {
+                  setEmailInvoiceId(null);
+                  setEmailDocId(e.target.value || null);
+                }}
+              >
+                <option value="">– Dokument wählen –</option>
+                {vehicle.generatedDocuments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.title}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
           <Field label="An (E-Mail)">
             <Input type="email" value={emailForm.to} onChange={(e) => setEmailForm({ ...emailForm, to: e.target.value })} required />
           </Field>
@@ -2855,11 +2988,21 @@ export default function FahrzeugDetail() {
             />
           </Field>
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setEmailModalOpen(false)}>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setEmailModalOpen(false);
+                setEmailInvoiceId(null);
+              }}
+            >
               Abbrechen
             </Button>
-            <Button type="submit" disabled={emailDocMutation.isPending || !emailDocId}>
-              <Send size={14} /> {emailDocMutation.isPending ? "Senden …" : "Senden"}
+            <Button
+              type="submit"
+              disabled={emailDocMutation.isPending || emailInvoiceMutation.isPending || (!emailDocId && !emailInvoiceId)}
+            >
+              <Send size={14} /> {emailDocMutation.isPending || emailInvoiceMutation.isPending ? "Senden …" : "Senden"}
             </Button>
           </div>
         </form>

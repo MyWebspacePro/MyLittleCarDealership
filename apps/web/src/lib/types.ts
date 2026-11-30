@@ -440,6 +440,34 @@ export function formatDate(value: string | null | undefined): string {
   return new Intl.DateTimeFormat("de-CH", { dateStyle: "medium" }).format(new Date(value));
 }
 
+/**
+ * ISO-/UTC-Zeitstempel aus der API in einen Wert für <input type="date">
+ * umwandeln — in LOKALER Zeit, nicht per String-Slice (das würde bei UTC+1/+2
+ * um Stunden/Tage verschieben). Leere Eingabe -> "".
+ */
+export function toLocalDateInput(value: string | null | undefined): string {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Wie toLocalDateInput, zusätzlich mit Uhrzeit (HH:MM) für
+ * <input type="datetime-local">.
+ */
+export function toLocalDateTimeInput(value: string | null | undefined): string {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${toLocalDateInput(value)}T${hh}:${mm}`;
+}
+
 // ── Ankauf: Posteingang (Leads) ──────────────────────────────────────────────
 
 export type LeadStatus = "NEU" | "GEPRUEFT" | "UEBERNOMMEN" | "VERWORFEN";

@@ -3,13 +3,14 @@ import { stat } from "node:fs/promises";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { LEADS_PHOTOS_DIR, PHOTOS_DIR, isSafeFilename, mimeForFilename } from "../lib/uploads.js";
+import { PHOTOS_DIR, isSafeFilename, mimeForFilename } from "../lib/uploads.js";
 
 /**
- * Öffentliche Foto-Auslieferung (ohne Login): Fahrzeugfotos und Lead-Fotos
- * sind Marketing-/Prüfungsmaterial und werden später auch von der öffentlichen
- * Fahrzeugbörse genutzt. Belege (Fahrzeugausweis u. a.) liegen bewusst in
- * anderen Ordnern und laufen nur über authentifizierte Routen.
+ * Öffentliche Foto-Auslieferung (ohne Login): ausschliesslich Fahrzeugfotos,
+ * die als Marketing-Material ohnehin auf der öffentlichen Fahrzeugbörse
+ * erscheinen. Lead-Fotos aus dem Ankaufsformular (Erstkontakt) werden
+ * bewusst NICHT öffentlich ausgeliefert — sie laufen nur über die
+ * authentifizierte Route GET /leads/:id/files/:fileId.
  * Dateinamen sind servergeneriert und unveränderlich -> langes Caching ok.
  */
 async function servePhoto(dir: string, filename: string, reply: import("fastify").FastifyReply) {
@@ -30,11 +31,5 @@ export async function mediaRoutes(app: FastifyInstance): Promise<void> {
   app.get("/uploads/photos/:filename", async (req, reply) => {
     const { filename } = filenameSchema.parse(req.params);
     return servePhoto(PHOTOS_DIR, filename, reply);
-  });
-
-  // Lead-Fotos (Erstkontakt), öffentlich ausgeliefert.
-  app.get("/uploads/leads/:filename", async (req, reply) => {
-    const { filename } = filenameSchema.parse(req.params);
-    return servePhoto(LEADS_PHOTOS_DIR, filename, reply);
   });
 }

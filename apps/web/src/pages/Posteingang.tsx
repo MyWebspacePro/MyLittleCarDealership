@@ -25,7 +25,7 @@ import {
   type EmailLogInfo,
   formatPhone,
  } from "../lib/types";
-import { Alert, Badge, BadgeGroup, Button, Card, CardHeader, EmptyState, Field, Input, Modal, Select, Spinner } from "../components/ui";
+import { Alert, Badge, BadgeGroup, Button, Card, CardHeader, EmptyState, Field, Input, Modal, ProtectedImg, Select, Spinner } from "../components/ui";
 
 type FormState = {
   channel: PurchaseChannel;
@@ -83,7 +83,7 @@ export default function Posteingang() {
   const [pageError, setPageError] = useState<string | null>(null);
   const [tab, setEmailTab] = useState<"anfragen" | "emails">("anfragen");
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error } = useQuery({
     queryKey: ["leads"],
     queryFn: () => api<LeadListItem[]>("/leads"),
   });
@@ -158,7 +158,7 @@ export default function Posteingang() {
   });
 
   // ── E-Mail-Eingang (IMAP-Automatik + manuelles Nachholen) ────────────────
-  const { data: emails, isLoading: emailsLoading } = useQuery({
+  const { data: emails, isLoading: emailsLoading, isError: emailsError, error: emailsErrorDetail } = useQuery({
     queryKey: ["emails"],
     queryFn: () => api<EmailLogInfo[]>("/emails"),
   });
@@ -223,18 +223,27 @@ export default function Posteingang() {
   function openConvert(lead: LeadListItem) {
     setPageError(null);
     setConvertLead(lead);
+    // Namen bestmöglich in Vor-/Nachname zerlegen (letztes Token = Nachname,
+    // "van der"-Präfixe bleiben beim Nachnamen). Kein Erfinden von Daten.
+    const nameParts = (lead.sellerName ?? "").trim().split(/\s+/).filter(Boolean);
+    const lastNameParts: string[] = [];
+    while (nameParts.length > 1 && /^(van|von|der|den|de|di|da|la|le)$/i.test(nameParts[nameParts.length - 2] ?? "")) {
+      lastNameParts.unshift(nameParts.pop()!);
+    }
+    if (nameParts.length > 1) lastNameParts.unshift(nameParts.pop()!);
     setConvertForm({
       make: lead.make ?? "",
       model: lead.model ?? "",
       variant: lead.variant ?? "",
       chassisNumber: "",
-      firstRegistration: lead.year ? `${lead.year}-01-01` : "",
+      // Nur den Jahrgang als Datum zu erfinden wäre falsch — lieber leer lassen.
+      firstRegistration: "",
       mileageKm: lead.mileageKm?.toString() ?? "",
       targetSalePrice: "",
       contactMode: "NEU",
       contactId: "",
-      contactFirstName: (lead.sellerName ?? "").split(" ")[0] ?? "",
-      contactLastName: (lead.sellerName ?? "").split(" ").slice(1).join(" "),
+      contactFirstName: nameParts.join(" "),
+      contactLastName: lastNameParts.join(" "),
       contactCompanyName: "",
       contactType: "PRIVAT",
     });
@@ -328,6 +337,12 @@ export default function Posteingang() {
             <div className="px-5 py-10">
               <Spinner label="E-Mails werden geladen …" />
             </div>
+          ) : emailsError ? (
+            <div className="px-5 py-6">
+              <Alert kind="error">
+                E-Mails konnten nicht geladen werden: {emailsErrorDetail instanceof Error ? emailsErrorDetail.message : "Unbekannter Fehler"}.
+              </Alert>
+            </div>
           ) : (emails ?? []).length === 0 ? (
             <EmptyState
               title="Noch keine E-Mails eingegangen"
@@ -362,7 +377,11 @@ export default function Posteingang() {
                             <button
                               key={filename}
                               type="button"
-                              onClick={() => apiDownload(`/emails/${email.id}/attachments/${index}`, filename)}
+                              onClick={() =>
+                                apiDownload(`/emails/${email.id}/attachments/${index}`, filename).catch((err: Error) =>
+                                  setPageError(err.message),
+                                )
+                              }
                               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"
                             >
                               <Download size={11} /> Anhang {index + 1}
@@ -423,6 +442,12 @@ export default function Posteingang() {
           <div className="px-5 py-10">
             <Spinner label="Anfragen werden geladen …" />
           </div>
+        ) : isError ? (
+          <div className="px-5 py-6">
+            <Alert kind="error">
+              Anfragen konnten nicht geladen werden: {error instanceof Error ? error.message : "Unbekannter Fehler"}.
+            </Alert>
+          </div>
         ) : filtered.length === 0 ? (
           <EmptyState
             title={newCount === 0 && (data?.length ?? 0) === 0 ? "Noch keine Anfragen" : "Keine Anfragen in diesem Filter"}
@@ -441,8 +466,12 @@ export default function Posteingang() {
                   type="button"
                   className="min-w-0 flex-1 text-left"
                   onClick={async () => {
-                    const detail = await api<LeadDetail>(`/leads/${lead.id}`);
-                    setDetailOpen(detail);
+                    try {
+                      const detail = await api<LeadDetail>(`/leads/${lead.id}`);
+                      setDetailOpen(detail);
+                    } catch (err) {
+                      setPageError((err as Error).message);
+                    }
                   }}
                 >
                   <div className="flex flex-wrap items-center gap-2">
@@ -630,12 +659,16 @@ export default function Posteingang() {
                         const files = Array.from(e.target.files ?? []);
                         if (!files.length) return;
                         (async () => {
-                          for (const f of files) {
-                            if (f.size > 8 * 1024 * 1024) {
-                              setPageError(`«${f.name}» ist grösser als 8 MB.`);
-                              continue;
+                          try {
+                            for (const f of files) {
+                              if (f.size > 8 * 1024 * 1024) {
+                                setPageError(`«${f.name}» ist grösser als 8 MB.`);
+                                continue;
+                              }
+                              await fileUploadMutation.mutateAsync({ leadId: detailOpen.id, file: f, kind: "FOTO" });
                             }
-                            await fileUploadMutation.mutateAsync({ leadId: detailOpen.id, file: f, kind: "FOTO" });
+                          } catch (err) {
+                            setPageError((err as Error).message);
                           }
                         })();
                         e.target.value = "";
@@ -652,7 +685,9 @@ export default function Posteingang() {
                         setPageError(null);
                         const f = e.target.files?.[0];
                         if (!f) return;
-                        void fileUploadMutation.mutateAsync({ leadId: detailOpen.id, file: f, kind: "FAHRZEUGAUSWEIS" });
+                        void fileUploadMutation
+                          .mutateAsync({ leadId: detailOpen.id, file: f, kind: "FAHRZEUGAUSWEIS" })
+                          .catch((err: Error) => setPageError(err.message));
                         e.target.value = "";
                       }}
                     />
@@ -665,7 +700,11 @@ export default function Posteingang() {
                     .filter((f) => f.kind === "FOTO")
                     .map((f) => (
                       <div key={f.id} className="group relative">
-                        <img src={`/uploads/leads/${f.filename}`} alt={f.originalName ?? "Foto"} className="aspect-square w-full rounded-lg object-cover ring-1 ring-slate-200" />
+                        <ProtectedImg
+                          src={`/leads/${detailOpen.id}/files/${f.id}`}
+                          alt={f.originalName ?? "Foto"}
+                          className="aspect-square w-full rounded-lg object-cover ring-1 ring-slate-200"
+                        />
                         <button
                           type="button"
                           title="Löschen"
@@ -694,7 +733,11 @@ export default function Posteingang() {
                           <button
                             type="button"
                             title="Herunterladen"
-                            onClick={() => apiDownload(`/leads/${detailOpen.id}/files/${f.id}`, f.originalName ?? f.filename)}
+                            onClick={() =>
+                              apiDownload(`/leads/${detailOpen.id}/files/${f.id}`, f.originalName ?? f.filename).catch((err: Error) =>
+                                setPageError(err.message),
+                              )
+                            }
                             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                           >
                             <Download size={14} />

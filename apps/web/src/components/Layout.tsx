@@ -11,8 +11,9 @@ const navigation = [
   { to: "/kunden", label: "Kunden", icon: UsersRound, end: false },
   { to: "/kalender", label: "Kalender", icon: CalendarDays, end: false },
   { to: "/auswertungen", label: "Auswertungen", icon: BarChart3, end: false },
-  { to: "/users", label: "Team", icon: Users, end: false },
-  { to: "/settings", label: "Einstellungen", icon: Settings, end: false },
+  // Team & Einstellungen sind nur für Admins (Backend erzwingt requireRole("ADMIN")).
+  { to: "/users", label: "Team", icon: Users, end: false, adminOnly: true },
+  { to: "/settings", label: "Einstellungen", icon: Settings, end: false, adminOnly: true },
   { to: "/profile", label: "Mein Profil", icon: UserRound, end: false },
 ];
 
@@ -34,6 +35,7 @@ function Brand() {
 // (Route "/" ist öffentlich — ausgeloggt erscheint dort die Landingpage).
 export default function Layout({ children }: { children?: ReactNode }) {
   const { user, logout } = useAuth();
+  const items = navigation.filter((n) => !("adminOnly" in n) || !n.adminOnly || user?.role === "ADMIN");
   const initials = user?.name
     ?.split(" ")
     .map((p) => p[0])
@@ -50,7 +52,7 @@ export default function Layout({ children }: { children?: ReactNode }) {
         </div>
 
         <nav className="sidebar-scroll flex-1 space-y-1 overflow-y-auto px-3">
-          {navigation.map(({ to, label, icon: Icon, end }) => (
+          {items.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
@@ -80,6 +82,7 @@ export default function Layout({ children }: { children?: ReactNode }) {
               type="button"
               onClick={logout}
               title="Abmelden"
+              aria-label="Abmelden"
               className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
             >
               <LogOut size={16} />
@@ -103,7 +106,7 @@ export default function Layout({ children }: { children?: ReactNode }) {
             </button>
           </div>
           <nav className="mt-4 flex gap-1 overflow-x-auto">
-            {navigation.map(({ to, label, icon: Icon, end }) => (
+            {items.map(({ to, label, icon: Icon, end }) => (
               <NavLink
                 key={to}
                 to={to}

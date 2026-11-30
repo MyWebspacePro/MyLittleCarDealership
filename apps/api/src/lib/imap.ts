@@ -25,13 +25,22 @@ export function imapConfigured(): boolean {
   return Boolean(env.IMAP_HOST);
 }
 
-/** Namen aus dem From-Header in Vor-/Nachname zerlegen. */
+/**
+ * Namen aus dem From-Header in Vor-/Nachname zerlegen. Letztes Token ist der
+ * Nachname; "van der"-artige Präfixe bleiben beim Nachnamen (z. B.
+ * "Anna van der Berg" -> Anna / van der Berg). Einteilige Namen -> nur Vorname.
+ */
 function splitName(name: string | null): { firstName: string | null; lastName: string | null } {
   const trimmed = name?.trim();
   if (!trimmed) return { firstName: null, lastName: null };
-  const parts = trimmed.split(/\s+/);
+  const parts = trimmed.split(/\s+/).filter(Boolean);
   if (parts.length === 1) return { firstName: parts[0] ?? null, lastName: null };
-  return { firstName: parts[0] ?? null, lastName: parts.slice(1).join(" ") || null };
+  const lastNameParts: string[] = [];
+  while (parts.length > 1 && /^(van|von|der|den|de|di|da|la|le)$/i.test(parts[parts.length - 2] ?? "")) {
+    lastNameParts.unshift(parts.pop()!);
+  }
+  if (parts.length > 1) lastNameParts.unshift(parts.pop()!);
+  return { firstName: parts.join(" ") || null, lastName: lastNameParts.join(" ") || null };
 }
 
 /** Eine eingehende E-Mail verarbeiten: Dedupe → Kontakt-Match → EmailLog + CRM-Eintrag. */

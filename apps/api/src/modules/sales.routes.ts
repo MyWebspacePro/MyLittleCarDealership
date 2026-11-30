@@ -15,6 +15,7 @@ import {
 } from "../lib/pdf.js";
 import { renderInvoicePdf } from "../lib/invoicePdf.js";
 import { buildQrReference, formatInvoiceNumber } from "../lib/qrr.js";
+import { sendMail } from "../lib/mailer.js";
 import { DOCUMENTS_DIR, isSafeFilename, mimeForFilename, saveGeneratedFile } from "../lib/uploads.js";
 import { contactDisplayName } from "./contacts.routes.js";
 
@@ -130,17 +131,26 @@ function computeTotals(salePrice: number, addonSum: number, deduction: number, f
   return { subtotalGross, netAmount, vatAmount, feesTotal: round2(fees), total: round2(subtotalGross + fees) };
 }
 
-/** Nächste freie Rechnungsnummer (Jahrespräfix) + QRR aus dem Zähler. */
+/**
+ * Nächste freie Rechnungsnummer (Jahrespräfix) + QRR aus dem Zähler.
+ *
+ * Der Zähler wird atomar per DB-Increment hochgezählt (nicht read-then-write):
+ * Postgres serialisiert das `col = col + 1` pro Zeile, damit bekommen zwei
+ * gleichzeitig erstellte Rechnungen garantiert unterschiedliche Nummern —
+ * der `@unique`-Constraint auf Invoice.number kann so nicht mehr verletzt
+ * werden. Der zurückgegebene Wert ist der bereits inkrementierte Stand,
+ * die vergebene Nummer ist folglich `counter - 1`.
+ */
 async function allocateInvoiceIdentity(vatContext: { qrIban: string }): Promise<{ number: string; qrReference: string | null }> {
   const year = new Date().getFullYear();
-  const setting = await prisma.setting.findUnique({ where: { id: 1 } });
-  const invoiceCounter = (setting?.invoiceCounter ?? 1) + 1;
-  const qrrCounter = (setting?.qrrCounter ?? 1) + 1;
-  await prisma.setting.update({ where: { id: 1 }, data: { invoiceCounter, qrrCounter } });
-  const number = formatInvoiceNumber(year, invoiceCounter - 1);
+  const updated = await prisma.setting.update({
+    where: { id: 1 },
+    data: { invoiceCounter: { increment: 1 }, qrrCounter: { increment: 1 } },
+  });
+  const number = formatInvoiceNumber(year, updated.invoiceCounter - 1);
   let qrReference: string | null = null;
   if (vatContext.qrIban) {
-    qrReference = buildQrReference(vatContext.qrIban, qrrCounter - 1);
+    qrReference = buildQrReference(vatContext.qrIban, updated.qrrCounter - 1);
   }
   return { number, qrReference };
 }
@@ -516,6 +526,66 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
     }));
   });
 
+  // ── Rechnungs-PDF sicherstellen (archiviertes Exemplar, ggf. on demand) ──
+
+  /**
+   * Liefert den Pfad zum Rechnungs-PDF. Fehlt die Datei (nachträglich erfasst
+   * oder verloren), wird sie aus den Vorgangsdaten erzeugt und gespeichert.
+   */
+  async function ensureInvoicePdf(invoice: Awaited<ReturnType<typeof prisma.invoice.findUnique>>): Promise<string | null> {
+    if (!invoice) return null;
+    let pdfPath = invoice.pdfPath && isSafeFilename(invoice.pdfPath) ? invoice.pdfPath : null;
+    const storedOk = pdfPath
+      ? await stat(path.join(DOCUMENTS_DIR, pdfPath))
+          .then((s2) => s2.isFile())
+          .catch(() => false)
+      : false;
+    if (pdfPath && storedOk) return pdfPath;
+
+    const sale = invoice.saleDealId
+      ? await prisma.saleDeal.findUnique({
+          where: { id: invoice.saleDealId },
+          include: {
+            vehicle: true,
+            addons: true,
+            buyer: { select: { type: true, salutation: true, firstName: true, lastName: true, companyName: true, contactPerson: true, street: true, addressExtra: true, zip: true, city: true } },
+          },
+        })
+      : null;
+    if (!sale?.vehicle || !sale.buyer) return null;
+    const c = await company();
+    const netAmount = Number(invoice.netAmount ?? 0);
+    const vatAmount = Number(invoice.vatAmount ?? 0);
+    const feesTotal = Number(invoice.feesAmount ?? 0);
+    const total = Number(invoice.totalAmount ?? round2(netAmount + vatAmount + feesTotal));
+    const buffer = await renderInvoicePdf(
+      {
+        company: c,
+        invoiceNumber: invoice.number,
+        qrReference: invoice.qrReference,
+        issuedAt: invoice.issuedAt ?? new Date(),
+        dueAt: invoice.dueAt ?? new Date(),
+        debtorLines: debtorLines(sale.buyer),
+        subject: invoice.subject ?? `Occasion ${vehicleTitle(sale.vehicle)} — Verkaufsrechnung`,
+        positions: invoicePositions(vehicleTitle(sale.vehicle), Number(sale.salePrice), sale.addons),
+        fees: invoice.feesAmount ? [{ description: invoice.feesDescription ?? "Abgaben", amount: Number(invoice.feesAmount) }] : [],
+        deductions: sale.tradeInCredit
+          ? [{ description: `Abzugsposten Eintausch${sale.tradeInDescription ? ` (${sale.tradeInDescription})` : ""}`, amount: Number(sale.tradeInCredit) }]
+          : [],
+        vatRate: invoice.vatRate != null ? Number(invoice.vatRate) : 8.1,
+        subtotalGross: round2(netAmount + vatAmount),
+        vatAmount,
+        netAmount,
+        feesTotal,
+        total,
+      },
+      { withQr: Boolean(invoice.qrReference) },
+    );
+    pdfPath = await saveGeneratedFile(DOCUMENTS_DIR, buffer);
+    await prisma.invoice.update({ where: { id: invoice.id }, data: { pdfPath } });
+    return pdfPath;
+  }
+
   // ── Rechnungs-PDF herunterladen (archiviertes Exemplar) ─────────────────
 
   app.get("/invoices/:id/pdf", { preHandler: authGuard }, async (req, reply) => {
@@ -523,63 +593,45 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
     const invoice = await prisma.invoice.findUnique({ where: { id } });
     if (!invoice) return reply.code(404).send({ error: "Rechnung nicht gefunden" });
 
-    let pdfPath = invoice.pdfPath && isSafeFilename(invoice.pdfPath) ? invoice.pdfPath : null;
-    const storedOk = pdfPath
-      ? await stat(path.join(DOCUMENTS_DIR, pdfPath))
-          .then((s2) => s2.isFile())
-          .catch(() => false)
-      : false;
-
-    // On-Demand-Render: nachträglich erfasste oder verlorene Rechnungs-PDFs
-    // werden beim ersten Aufruf aus den Vorgangsdaten erzeugt und gespeichert.
-    if (!pdfPath || !storedOk) {
-      const sale = invoice.saleDealId
-        ? await prisma.saleDeal.findUnique({
-            where: { id: invoice.saleDealId },
-            include: {
-              vehicle: true,
-              addons: true,
-              buyer: { select: { type: true, salutation: true, firstName: true, lastName: true, companyName: true, contactPerson: true, street: true, addressExtra: true, zip: true, city: true } },
-            },
-          })
-        : null;
-      if (!sale?.vehicle || !sale.buyer) return reply.code(404).send({ error: "Für diese Rechnung wurde noch kein PDF erzeugt." });
-      const c = await company();
-      const netAmount = Number(invoice.netAmount ?? 0);
-      const vatAmount = Number(invoice.vatAmount ?? 0);
-      const feesTotal = Number(invoice.feesAmount ?? 0);
-      const total = Number(invoice.totalAmount ?? round2(netAmount + vatAmount + feesTotal));
-      const buffer = await renderInvoicePdf(
-        {
-          company: c,
-          invoiceNumber: invoice.number,
-          qrReference: invoice.qrReference,
-          issuedAt: invoice.issuedAt ?? new Date(),
-          dueAt: invoice.dueAt ?? new Date(),
-          debtorLines: debtorLines(sale.buyer),
-          subject: invoice.subject ?? `Occasion ${vehicleTitle(sale.vehicle)} — Verkaufsrechnung`,
-          positions: invoicePositions(vehicleTitle(sale.vehicle), Number(sale.salePrice), sale.addons),
-          fees: invoice.feesAmount ? [{ description: invoice.feesDescription ?? "Abgaben", amount: Number(invoice.feesAmount) }] : [],
-          deductions: sale.tradeInCredit
-            ? [{ description: `Abzugsposten Eintausch${sale.tradeInDescription ? ` (${sale.tradeInDescription})` : ""}`, amount: Number(sale.tradeInCredit) }]
-            : [],
-          vatRate: invoice.vatRate != null ? Number(invoice.vatRate) : 8.1,
-          subtotalGross: round2(netAmount + vatAmount),
-          vatAmount,
-          netAmount,
-          feesTotal,
-          total,
-        },
-        { withQr: Boolean(invoice.qrReference) },
-      );
-      pdfPath = await saveGeneratedFile(DOCUMENTS_DIR, buffer);
-      await prisma.invoice.update({ where: { id }, data: { pdfPath } });
-    }
+    const pdfPath = await ensureInvoicePdf(invoice);
+    if (!pdfPath) return reply.code(404).send({ error: "Für diese Rechnung wurde noch kein PDF erzeugt." });
 
     const full = path.join(DOCUMENTS_DIR, pdfPath);
     reply.header("Content-Type", mimeForFilename(pdfPath) ?? "application/pdf");
     reply.header("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(`${invoice.number}.pdf`)}`);
     return reply.send(createReadStream(full));
+  });
+
+  // ── Rechnung per E-Mail versenden ───────────────────────────────────────
+
+  app.post("/invoices/:id/email", { preHandler: authGuard }, async (req, reply) => {
+    const { id } = z.object({ id: z.string().min(1) }).parse(req.params);
+    const { to, subject, message } = z
+      .object({
+        to: z.string().email(),
+        subject: z.string().trim().max(200).nullish(),
+        message: z.string().trim().max(2000).nullish(),
+      })
+      .parse(req.body ?? {});
+    const invoice = await prisma.invoice.findUnique({ where: { id } });
+    if (!invoice) return reply.code(404).send({ error: "Rechnung nicht gefunden" });
+    const pdfPath = await ensureInvoicePdf(invoice);
+    if (!pdfPath) return reply.code(404).send({ error: "Für diese Rechnung wurde noch kein PDF erzeugt." });
+    const full = path.join(DOCUMENTS_DIR, pdfPath);
+    const settings = await prisma.setting.findUnique({ where: { id: 1 } });
+    await sendMail(
+      to,
+      subject?.trim() || `${invoice.isCredit ? "Gutschrift" : "Rechnung"} ${invoice.number}`,
+      [
+        message?.trim() || `Anbei das Dokument «${invoice.isCredit ? "Gutschrift" : "Rechnung"} ${invoice.number}».`,
+        "",
+        "Freundliche Grüsse",
+        settings?.companyName ?? "",
+      ].join("\n"),
+      [{ filename: `${invoice.number}.pdf`, path: full }],
+    );
+    await audit(req.user!.id, "INVOICE_EMAILED", "Invoice", id, { to });
+    return { ok: true };
   });
 
   // ── Mahnwesen: Zahlungserinnerung / 1. / 2. Mahnung als PDF ─────────────

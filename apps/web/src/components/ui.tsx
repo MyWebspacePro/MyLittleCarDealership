@@ -1,8 +1,9 @@
-import { forwardRef } from "react";
+import { cloneElement, forwardRef, isValidElement, useEffect, useId, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
 import { AlertCircle, CheckCircle2, Info, Loader2, X } from "lucide-react";
 import type { Role } from "../lib/types";
 import { ROLE_LABELS } from "../lib/types";
+import { apiBlob } from "../lib/api";
 
 type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 type ButtonSize = "sm" | "md";
@@ -72,10 +73,17 @@ export function Field({
   hint?: string;
   children: ReactNode;
 }) {
+  // Eindeutige id erzeugen und dem (einzigen) Eingabe-Element zuweisen, damit
+  // <label htmlFor> und Eingabe programmatisch verknüpft sind (Screenreader).
+  const generatedId = useId();
+  const child = isValidElement<{ id?: string }>(children)
+    ? cloneElement(children, { id: children.props.id ?? generatedId })
+    : children;
+  const controlId = isValidElement<{ id?: string }>(child) ? child.props.id : generatedId;
   return (
     <div>
-      <Label>{label}</Label>
-      {children}
+      <Label htmlFor={controlId}>{label}</Label>
+      {child}
       {error ? <p className="mt-1 text-xs text-rose-600">{error}</p> : hint ? <p className="mt-1 text-xs text-slate-500">{hint}</p> : null}
     </div>
   );
@@ -112,8 +120,8 @@ export function RoleBadge({ role }: { role: Role }) {
     FINANCE: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",
   };
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[0.6875rem] font-semibold ${styles[role]}`}>
-      {ROLE_LABELS[role]}
+    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[0.6875rem] font-semibold ${styles[role] ?? "bg-slate-100 text-slate-600"}`}>
+      {ROLE_LABELS[role] ?? role}
     </span>
   );
 }
@@ -155,7 +163,7 @@ export function Alert({ kind = "error", children }: { kind?: "error" | "success"
   };
   const Icon = kind === "error" ? AlertCircle : kind === "success" ? CheckCircle2 : Info;
   return (
-    <div className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 text-sm ${styles[kind]}`}>
+    <div role={kind === "error" ? "alert" : undefined} className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 text-sm ${styles[kind]}`}>
       <Icon size={16} className="mt-0.5 shrink-0" />
       <div>{children}</div>
     </div>
@@ -186,15 +194,75 @@ export function Modal({
   children: ReactNode;
   wide?: boolean;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const descId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    // Vorher fokussiertes Element merken (Fokus beim Schliessen zurückgeben).
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    // Scroll-Lock am Body, damit das Layout hinter dem Modal nicht mitwackelt.
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    // Initialfokus: erstes fokussierbares Element im Dialog, sonst der Dialog.
+    const focusables = () =>
+      Array.from(
+        dialogRef.current?.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ) ?? [],
+      ).filter((el) => el.offsetParent !== null);
+    const first = focusables()[0];
+    (first ?? dialogRef.current)?.focus();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const items = focusables();
+      if (!items.length) {
+        e.preventDefault();
+        return;
+      }
+      const firstEl = items[0]!;
+      const lastEl = items[items.length - 1]!;
+      if (e.shiftKey && document.activeElement === firstEl) {
+        e.preventDefault();
+        lastEl.focus();
+      } else if (!e.shiftKey && document.activeElement === lastEl) {
+        e.preventDefault();
+        firstEl.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      document.body.style.overflow = prevOverflow;
+      previouslyFocused?.focus?.();
+    };
+  }, [open, onClose]);
+
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-slate-950/40 backdrop-blur-sm" onClick={onClose} />
-      <div className={`relative w-full ${wide ? "max-w-4xl" : "max-w-lg"} rounded-2xl border border-slate-200 bg-white shadow-xl`}>
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={description ? descId : undefined}
+        tabIndex={-1}
+        className={`relative w-full ${wide ? "max-w-4xl" : "max-w-lg"} rounded-2xl border border-slate-200 bg-white shadow-xl`}
+      >
         <div className="flex items-start justify-between border-b border-slate-100 px-5 py-4">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">{title}</h2>
-            {description ? <p className="mt-0.5 text-xs text-slate-500">{description}</p> : null}
+            <h2 id={titleId} className="text-base font-semibold text-slate-900">{title}</h2>
+            {description ? <p id={descId} className="mt-0.5 text-xs text-slate-500">{description}</p> : null}
           </div>
           <button
             type="button"
@@ -209,6 +277,49 @@ export function Modal({
       </div>
     </div>
   );
+}
+
+/**
+ * Bild, das über eine authentifizierte API-Route geladen wird (z. B. private
+ * Lead-Fotos). Lädt per apiBlob (Bearer-Token, 401→Refresh) und erzeugt eine
+ * Object-URL, die beim Unmount/Quellwechsel sauber freigegeben wird.
+ */
+export function ProtectedImg({
+  src,
+  alt,
+  className,
+}: {
+  /** API-Pfad OHNE /api-Präfix, z. B. "/leads/<id>/files/<fileId>". */
+  src: string;
+  alt: string;
+  className?: string;
+}) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+    setUrl(null);
+    setFailed(false);
+    apiBlob(src)
+      .then((blob) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(blob);
+        setUrl(objectUrl);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [src]);
+
+  if (failed) return <div className="flex aspect-square w-full items-center justify-center rounded-lg bg-slate-100 text-xs text-slate-400">Fehler</div>;
+  if (!url) return <div className="aspect-square w-full animate-pulse rounded-lg bg-slate-100" />;
+  return <img src={url} alt={alt} className={className} />;
 }
 
 export function EmptyState({ title, description, action }: { title: string; description?: string; action?: ReactNode }) {
