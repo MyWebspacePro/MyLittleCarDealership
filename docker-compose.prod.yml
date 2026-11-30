@@ -31,6 +31,12 @@ services:
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-dev-refresh-secret-change-me-too}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
       UPLOADS_DIR: /app/uploads
+      AI_PROVIDER: ${AI_PROVIDER:-openrouter}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-mistralai/mistral-small-3.1-24b-instruct}
+      PRICECHECK_TOKEN: ${PRICECHECK_TOKEN:-}
+      PRICECHECK_INTERVAL_MINUTES: ${PRICECHECK_INTERVAL_MINUTES:-60}
     volumes: [uploads:/app/uploads]
 
   web:

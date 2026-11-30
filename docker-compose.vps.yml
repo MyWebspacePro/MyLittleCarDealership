@@ -37,6 +37,13 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-MyLittleCarDealership <noreply@example.ch>}
       UPLOADS_DIR: /app/uploads
+      # KI (anbieter-agnostisch) + Preis-Check-Worker-Token
+      AI_PROVIDER: ${AI_PROVIDER:-openrouter}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-mistralai/mistral-small-3.1-24b-instruct}
+      PRICECHECK_TOKEN: ${PRICECHECK_TOKEN:-}
+      PRICECHECK_INTERVAL_MINUTES: ${PRICECHECK_INTERVAL_MINUTES:-60}
     volumes: [uploads:/app/uploads]
 
   web:
