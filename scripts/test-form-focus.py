@@ -1,6 +1,7 @@
 """Playwright-Regressionstest für Dialoge im lokalen Wegwerf-Stack mit Demo-Seed."""
 
 import os
+from base64 import b64decode
 from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -144,6 +145,12 @@ with sync_playwright() as playwright:
     dialog.get_by_label("1. Inv.", exact=True).fill("2020-05-06")
     dialog.get_by_label("Kilometer", exact=True).fill("129340")
     type_text(dialog.get_by_label("Verkaufspreis", exact=True), "12349.50")
+    png = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==")
+    names = ("front.png", "heck.png")
+    dialog.get_by_label("Fahrzeugfotos", exact=True).set_input_files([
+        {"name": name, "mimeType": "image/png", "buffer": png} for name in names
+    ])
+    expect(dialog.get_by_text(", ".join(names), exact=True)).to_be_visible()
     create = dialog.get_by_role("button", name="Anlegen", exact=True)
     create.focus()
     page.keyboard.press("Tab")
@@ -156,6 +163,9 @@ with sync_playwright() as playwright:
     assert vehicle["firstRegistration"].startswith("2020-05-06")
     assert vehicle["mileageKm"] == 129340
     expect(page.get_by_role("heading", name=f"{imported} {model}", exact=True)).to_be_visible()
+    for name in names:
+        expect(page.get_by_role("img", name=name, exact=True)).to_be_visible()
+        page.wait_for_function("(name) => [...document.images].some(img => img.alt === name && img.naturalWidth > 0)", arg=name)
     see_specs(page, "Active", "Kombi", "5")
     page.set_viewport_size({"width": 960, "height": 600})
     page.get_by_role("button", name="Bearbeiten", exact=True).first.click()

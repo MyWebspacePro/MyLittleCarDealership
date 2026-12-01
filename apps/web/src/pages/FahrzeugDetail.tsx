@@ -31,6 +31,7 @@ import {
   Upload,
 } from "lucide-react";
 import { api, apiDownload, apiBlob } from "../lib/api";
+import { uploadVehiclePhoto } from "../lib/vehicle-photos";
 import VehiclePhoto from "../components/VehiclePhoto";
 import {
   chf,
@@ -443,9 +444,7 @@ export default function FahrzeugDetail() {
           setPageError(`«${file.name}» ist grösser als 8 MB und wurde übersprungen.`);
           continue;
         }
-        const body = new FormData();
-        body.append("file", file);
-        await api(`/vehicles/${id}/photos`, { method: "POST", body });
+        await uploadVehiclePhoto(id!, file);
       }
       invalidate();
     } catch (err) {

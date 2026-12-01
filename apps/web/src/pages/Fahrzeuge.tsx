@@ -5,6 +5,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Plus, Search } from "lucide-react";
 import { api } from "../lib/api";
+import { uploadVehiclePhoto } from "../lib/vehicle-photos";
 import {
   chf,
   formatDate,
@@ -40,6 +41,8 @@ export default function Fahrzeuge() {
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<File[]>([]);
+  const [createdId, setCreatedId] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ["vehicles"],
@@ -47,15 +50,36 @@ export default function Fahrzeuge() {
   });
 
   const createMutation = useMutation({
-    mutationFn: () => api<{ id: string }>("/vehicles", { method: "POST", body: JSON.stringify(form) }),
-    onSuccess: async (vehicle) => {
-      await queryClient.invalidateQueries({ queryKey: ["vehicles"] });
-      setModalOpen(false);
-      setForm(emptyForm);
-      navigate(`/fahrzeuge/${vehicle.id}`);
+    mutationFn: async () => {
+      const oversized = photos.find((file) => file.size > 8 * 1024 * 1024);
+      if (oversized) throw new Error(`«${oversized.name}» ist grösser als 8 MB.`);
+      const id = createdId ?? (await api<{ id: string }>("/vehicles", { method: "POST", body: JSON.stringify(form) })).id;
+      setCreatedId(id);
+      try {
+        for (const [index, file] of photos.entries()) {
+          await uploadVehiclePhoto(id, file);
+          setPhotos(photos.slice(index + 1));
+        }
+      } catch (err) {
+        throw new Error(`Fahrzeug angelegt. Foto-Upload fehlgeschlagen: ${(err as Error).message}`);
+      }
+      return id;
     },
+    onSuccess: finishCreate,
     onError: (err: Error) => setError(err.message),
   });
+
+  function finishCreate(id?: string) {
+    setModalOpen(false);
+    setPhotos([]);
+    setCreatedId(null);
+    setError(null);
+    if (!id) return;
+    setForm(emptyForm);
+    void queryClient.invalidateQueries({ queryKey: ["vehicles"] });
+    void queryClient.invalidateQueries({ queryKey: ["vehicle", id] });
+    navigate(`/fahrzeuge/${id}`);
+  }
 
   // Pipeline-Zähler über den ganzen Bestand (unabhängig vom aktuellen Filter).
   const counts = useMemo(() => {
@@ -215,10 +239,13 @@ export default function Fahrzeuge() {
         open={modalOpen}
         title="Neues Fahrzeug"
         description="Erfasse das Fahrzeug nach dem Erstkontakt — Kalkulation folgt auf der Detailseite."
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          if (!createMutation.isPending) finishCreate(createdId ?? undefined);
+        }}
       >
         <form onSubmit={submit} className="space-y-4">
           {error ? <Alert>{error}</Alert> : null}
+          <fieldset disabled={createMutation.isPending || createdId !== null} className="space-y-4">
           <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_9.5rem_7.75rem] gap-3">
             <Field label="Marke *">
               <VehicleSelect field="make" value={form.make} onChange={(e) => setForm({ ...form, make: e.target.value })} required />
@@ -267,12 +294,22 @@ export default function Fahrzeuge() {
               />
             </Field>
           </div>
+          </fieldset>
+          <Field label="Fahrzeugfotos" hint="JPG, PNG oder WebP, bis 8 MB pro Foto. Das erste Foto wird zum Titelbild.">
+            <Input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={createMutation.isPending}
+              onChange={(event) => {
+                setPhotos(Array.from(event.currentTarget.files ?? []));
+                event.currentTarget.value = "";
+              }}
+            />
+          </Field>
+          {photos.length > 0 ? <p className="break-words text-sm text-slate-600">{photos.map((file) => file.name).join(", ")}</p> : null}
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setModalOpen(false)}>
-              Abbrechen
+            <Button type="button" variant="secondary" disabled={createMutation.isPending} onClick={() => finishCreate(createdId ?? undefined)}>
+              {createdId ? "Zum Fahrzeug" : "Abbrechen"}
             </Button>
             <Button type="submit" disabled={createMutation.isPending}>
-              {createMutation.isPending ? "Speichern …" : "Anlegen"}
+              {createMutation.isPending ? "Speichern …" : createdId ? "Fotos hochladen" : "Anlegen"}
             </Button>
           </div>
         </form>
