@@ -19,14 +19,15 @@ const vehicleOptions = {
   transmission: ["Automat", "Schaltgetriebe", "Halbautomatik"],
   color: ["Beige", "Blau", "Braun", "Gelb", "Gold", "Grau", "Grün", "Orange", "Rot", "Schwarz", "Silber", "Violett", "Weiss", "Mehrfarbig", "Andere Farbe"],
   bodyStyle: Object.keys(BODY_STYLE_LABELS),
-  doorCount: ["2", "3", "4", "5", "6"],
+  doorCount: ["2", "3", "4", "5"],
 };
 
 type VehicleField = keyof typeof vehicleOptions;
 
-export function VehicleSelect({ field, value, required, ...props }: Omit<ComponentProps<typeof Select>, "value" | "children"> & {
+export function VehicleSelect({ field, value, required, emptyLabel, ...props }: Omit<ComponentProps<typeof Select>, "value" | "children"> & {
   field: VehicleField;
   value: string;
+  emptyLabel?: string;
 }) {
   const { data: imported } = useQuery({
     queryKey: ["vehicle-makes"],
@@ -40,7 +41,7 @@ export function VehicleSelect({ field, value, required, ...props }: Omit<Compone
 
   return (
     <Select {...props} value={value} required={required}>
-      <option value="">{required ? "Bitte wählen" : "Keine Angabe"}</option>
+      <option value="">{emptyLabel ?? (required ? "Bitte wählen" : "Keine Angabe")}</option>
       {value && !choices.includes(value) ? <option value={value}>{value}</option> : null}
       {choices.map((choice) => (
         <option key={choice} value={choice}>

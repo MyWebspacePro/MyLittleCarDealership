@@ -127,6 +127,8 @@ console.log('✓ Öffentliches Formular, Rollback, Lead-Übernahme und Fotosicht
 
 const buyer = await json('POST','/api/contacts',201,auth({type:'PRIVAT',firstName:'Anna',lastName:'Prüfung '+run,street:'Testgasse 3',zip:'8001',city:'Zürich',email:'buyer@example.test'}));
 await check('POST','/api/vehicles',400,auth({make:'+QA',model:'Test',doorCount:7}));
+await check('POST','/api/vehicles',400,auth({make:'+QA',model:'Test',doorCount:6}));
+await check('POST','/api/vehicles',400,auth({make:'+QA',model:'Test',doorCount:'6'}));
 await check('POST','/api/vehicles',400,auth({make:'+QA',model:'Test',bodyStyle:'unbekannt'}));
 const vehicle = await json('POST','/api/vehicles',201,auth({
   make:'+QA',model:'Test;Auto '+run,variant:'Alter Typ',plates:'SH 99999',

@@ -219,47 +219,43 @@ export default function Fahrzeuge() {
       >
         <form onSubmit={submit} className="space-y-4">
           {error ? <Alert>{error}</Alert> : null}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_9.5rem_7.75rem] gap-3">
             <Field label="Marke *">
               <VehicleSelect field="make" value={form.make} onChange={(e) => setForm({ ...form, make: e.target.value })} required />
             </Field>
             <Field label="Modell *">
               <Input value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} placeholder="Golf 1.5 eTSI Life" maxLength={240} required />
             </Field>
-          </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <Field label="Ausstattungslinie">
               <Input value={form.trimLevel} onChange={(e) => setForm({ ...form, trimLevel: e.target.value })} placeholder="Comfort" maxLength={120} />
             </Field>
+            <Field label="Farbe">
+              <VehicleSelect field="color" value={form.color} onChange={(e) => setForm({ ...form, color: e.target.value })} />
+            </Field>
+          </div>
+          <div className="grid grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)_7rem] gap-3">
             <Field label="Karosserieform">
               <VehicleSelect field="bodyStyle" value={form.bodyStyle} onChange={(e) => setForm({ ...form, bodyStyle: e.target.value })} />
             </Field>
-            <Field label="Anzahl Türen">
-              <VehicleSelect field="doorCount" value={form.doorCount} onChange={(e) => setForm({ ...form, doorCount: e.target.value })} />
+            <Field label="Türen">
+              <VehicleSelect field="doorCount" value={form.doorCount} onChange={(e) => setForm({ ...form, doorCount: e.target.value })} emptyLabel="–" />
             </Field>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
             <Field label="Stammnummer / CHID">
               <Input value={form.chassisNumber} onChange={(e) => setForm({ ...form, chassisNumber: e.target.value })} />
             </Field>
-            <Field label="Erste Inverkehrtsetzung">
-              <Input type="date" value={form.firstRegistration} onChange={(e) => setForm({ ...form, firstRegistration: e.target.value })} />
+            <Field label="1. Inv.">
+              <Input type="date" title="Erste Inverkehrtsetzung" value={form.firstRegistration} onChange={(e) => setForm({ ...form, firstRegistration: e.target.value })} />
             </Field>
           </div>
-          <div className="grid grid-cols-3 gap-3">
-            <Field label="Kilometer">
-              <Input type="number" min={0} value={form.mileageKm} onChange={(e) => setForm({ ...form, mileageKm: e.target.value })} />
-            </Field>
+          <div className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_6.5rem_7rem] gap-3">
             <Field label="Treibstoff">
               <VehicleSelect field="fuel" value={form.fuel} onChange={(e) => setForm({ ...form, fuel: e.target.value })} />
             </Field>
             <Field label="Getriebe">
               <VehicleSelect field="transmission" value={form.transmission} onChange={(e) => setForm({ ...form, transmission: e.target.value })} />
             </Field>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Farbe">
-              <VehicleSelect field="color" value={form.color} onChange={(e) => setForm({ ...form, color: e.target.value })} />
+            <Field label="Kilometer">
+              <Input type="number" min={0} value={form.mileageKm} onChange={(e) => setForm({ ...form, mileageKm: e.target.value })} />
             </Field>
             <Field label="Verkaufspreis">
               <Input

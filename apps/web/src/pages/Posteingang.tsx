@@ -296,7 +296,7 @@ export default function Posteingang() {
           variant: null,
           trimLevel: convertForm.trimLevel,
           bodyStyle: convertForm.bodyStyle,
-          doorCount: convertForm.doorCount,
+          doorCount: convertForm.doorCount !== (convertLead.doorCount?.toString() ?? "") ? convertForm.doorCount : undefined,
           chassisNumber: convertForm.chassisNumber,
           firstRegistration: convertForm.firstRegistration || null,
           mileageKm: convertForm.mileageKm || null,

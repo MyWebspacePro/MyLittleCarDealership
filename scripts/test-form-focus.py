@@ -38,10 +38,10 @@ def save(page, button, route):
     return result.value.json()
 
 
-def enter_specs(form, trim, body, doors):
+def enter_specs(form, trim, body, doors, door_label="Anzahl Türen"):
     form.get_by_label("Ausstattungslinie", exact=True).fill(trim)
     form.get_by_label("Karosserieform", exact=True).select_option(label=body)
-    form.get_by_label("Anzahl Türen", exact=True).select_option(label=doors)
+    form.get_by_label(door_label, exact=True).select_option(label=doors)
 
 
 def see_specs(page, trim, body, doors):
@@ -124,6 +124,13 @@ with sync_playwright() as playwright:
     trigger.click()
     dialog = page.get_by_role("dialog", name="Neues Fahrzeug")
     assert dialog.bounding_box()["width"] >= 700
+    identity = [dialog.get_by_label(label, exact=True).locator("xpath=../label").bounding_box() for label in ("Marke *", "Modell *", "Ausstattungslinie", "Farbe")]
+    assert max(field["y"] for field in identity) - min(field["y"] for field in identity) < 1
+    assert max(field["height"] for field in identity) - min(field["height"] for field in identity) < 1
+    assert identity[1]["width"] > identity[3]["width"]
+    for label in ("1. Inv.", "Türen", "Kilometer", "Verkaufspreis", "Farbe"):
+        assert dialog.get_by_label(label, exact=True).bounding_box()["width"] <= 145
+    expect(dialog.get_by_label("Türen", exact=True).locator("option")).to_have_text(["–", "2", "3", "4", "5"])
     model = f"Yaris Fokus {suffix}"
     for label, choice in (("Marke *", imported), ("Treibstoff", "Elektro"), ("Getriebe", "Automat"), ("Farbe", "Blau")):
         field = dialog.get_by_label(label, exact=True)
@@ -133,7 +140,9 @@ with sync_playwright() as playwright:
     page.keyboard.press("Tab")
     expect(dialog.get_by_label("Modell *", exact=True)).to_be_focused()
     type_text(dialog.get_by_label("Modell *", exact=True), model)
-    enter_specs(dialog, "Active", "Kombi", "5")
+    enter_specs(dialog, "Active", "Kombi", "5", door_label="Türen")
+    dialog.get_by_label("1. Inv.", exact=True).fill("2020-05-06")
+    dialog.get_by_label("Kilometer", exact=True).fill("129340")
     type_text(dialog.get_by_label("Verkaufspreis", exact=True), "12349.50")
     create = dialog.get_by_role("button", name="Anlegen", exact=True)
     create.focus()
@@ -144,6 +153,8 @@ with sync_playwright() as playwright:
     vehicle = save(page, create, "/api/vehicles")
     assert (vehicle["make"], vehicle["fuel"], vehicle["transmission"], vehicle["color"]) == (imported, "Elektro", "Automat", "Blau")
     assert vehicle["targetSalePrice"] == 12349.5
+    assert vehicle["firstRegistration"].startswith("2020-05-06")
+    assert vehicle["mileageKm"] == 129340
     expect(page.get_by_role("heading", name=f"{imported} {model}", exact=True)).to_be_visible()
     see_specs(page, "Active", "Kombi", "5")
     page.set_viewport_size({"width": 960, "height": 600})
@@ -153,6 +164,8 @@ with sync_playwright() as playwright:
     expect(editing.get_by_label("Treibstoff", exact=True)).to_have_value("Elektro")
     expect(editing.get_by_label("Getriebe", exact=True)).to_have_value("Automat")
     expect(editing.get_by_label("Farbe", exact=True)).to_have_value("Blau")
+    expect(editing.get_by_label("Erste Inverkehrtsetzung", exact=True)).to_have_value("2020-05-06")
+    expect(editing.get_by_label("Kilometer", exact=True)).to_have_value("129340")
     editing.get_by_label("Marke *", exact=True).select_option(label=manual)
     editing.get_by_label("Farbe", exact=True).select_option(label="Grün")
     enter_specs(editing, "Premium", "SUV / Geländewagen", "4")
@@ -199,6 +212,13 @@ with sync_playwright() as playwright:
 
     phone = browser.new_page(viewport={"width": 320, "height": 640}, is_mobile=True, has_touch=True)
     login(phone)
+    phone.goto(base + "/fahrzeuge")
+    phone.get_by_role("button", name="Neues Fahrzeug", exact=True).first.tap()
+    mobile_create = phone.get_by_role("dialog", name="Neues Fahrzeug")
+    mobile_identity = [mobile_create.get_by_label(label, exact=True).bounding_box() for label in ("Marke *", "Modell *", "Ausstattungslinie", "Farbe")]
+    assert all(field["width"] >= 270 for field in mobile_identity)
+    assert all(first["y"] < second["y"] for first, second in zip(mobile_identity, mobile_identity[1:]))
+    mobile_create.get_by_role("button", name="Schliessen").tap()
     phone.goto(base + f"/fahrzeuge/{vehicle['id']}")
     phone.get_by_role("button", name="Bearbeiten", exact=True).first.tap()
     mobile = phone.get_by_role("dialog", name="Fahrzeugdaten bearbeiten")

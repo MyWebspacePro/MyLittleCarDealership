@@ -424,7 +424,7 @@ export default function FahrzeugDetail() {
   });
 
   const saveVehicleMutation = useMutation({
-    mutationFn: (body: Omit<EditForm, "model"> & { model?: string; variant?: null }) =>
+    mutationFn: (body: Omit<EditForm, "model" | "doorCount"> & { model?: string; variant?: null; doorCount?: string }) =>
       api<VehicleDetail>(`/vehicles/${id}`, { method: "PUT", body: JSON.stringify(body) }),
     onSuccess: () => {
       setEditOpen(false);
@@ -930,9 +930,13 @@ export default function FahrzeugDetail() {
     event.preventDefault();
     if (!editForm || !vehicle) return;
     setPageError(null);
-    const { model, ...fields } = editForm;
+    const { model, doorCount, ...fields } = editForm;
     const modelChanged = model.trim() !== vehicleModelName(vehicle.model, vehicle.variant);
-    saveVehicleMutation.mutate(modelChanged ? { ...fields, model, variant: null } : fields);
+    saveVehicleMutation.mutate({
+      ...fields,
+      ...(modelChanged ? { model, variant: null } : {}),
+      ...(doorCount !== (vehicle.doorCount?.toString() ?? "") ? { doorCount } : {}),
+    });
   }
 
   function submitPurchase(event: FormEvent) {
